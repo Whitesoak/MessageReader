@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MessageReader.Core/MessageReader.Core.csproj" />
+    <Project Path="src/MessageReader.App/MessageReader.App.csproj" />
+    <Project Path="src/MessageReader.Installer/MessageReader.Installer.csproj" />
+  </Folder>
+  <Folder Name="/tests/"><Project Path="tests/MessageReader.Tests/MessageReader.Tests.csproj" /></Folder>
+</Solution>

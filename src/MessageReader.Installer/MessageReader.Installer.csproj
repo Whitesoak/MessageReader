@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>MessageReader.Setup</AssemblyName>
+    <ApplicationManifest>../MessageReader.App/app.manifest</ApplicationManifest>
+    <ApplicationIcon>../MessageReader.App/Assets/analysis.ico</ApplicationIcon>
+    <StartupObject>MessageReader.Installer.Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../MessageReader.App/Assets/analysis-preview.png" LogicalName="analysis.png" />
+    <EmbeddedResource Include="../../artifacts/payload.zip" LogicalName="payload.zip" />
+    <EmbeddedResource Include="uninstall.ps1" LogicalName="uninstall.ps1" />
+  </ItemGroup>
+</Project>

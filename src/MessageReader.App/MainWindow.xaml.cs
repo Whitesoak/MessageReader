@@ -1,0 +1,375 @@
+﻿using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using MessageReader.Core;
+using Microsoft.Win32;
+
+namespace MessageReader.App;
+
+public partial class MainWindow : Window
+{
+    private Recording? recording;
+    private string? logPath;
+    private string[] dbcPaths = [];
+    private CancellationTokenSource? loading;
+    private readonly ObservableCollection<SignalItem> signals = [];
+    private readonly ObservableCollection<TraceRow> traceRows = [];
+    private readonly HashSet<string> expandedTraceKeys = [];
+    private bool isTraceMerged;
+    private ICollectionView? signalView;
+    private List<TraceRow> allTraceRows = [];
+    private readonly DispatcherTimer playback = new() { Interval = TimeSpan.FromMilliseconds(40) };
+    private readonly Stopwatch playbackClock = new();
+    private double playbackStart;
+    private bool updating;
+    private static readonly string[] Palette = ["#58A6FF", "#56D6A0", "#F4C46A", "#C499FF", "#FF879C", "#58D6E7", "#E8A56E", "#D8DF80"];
+    public string SmokeStatus => $"OK v{ReleaseInfo.Current} frames={recording?.Log.Frames.Count} signals={signals.Count} selected={signals.Count(s => s.Selected)} trace={traceRows.Count} extended-ui={(linkedUiVerified ? "passed" : "not run")} axis-cursors={(chartGesturesVerified ? "passed" : "not run")} signal-filter={(signalFilterVerified ? "passed" : "not run")} range-select={(rangeSelectionVerified ? "passed" : "not run")} cursor-readout={(cursorReadoutVerified ? "passed" : "not run")}";
+    public void VerifyUi()
+    {
+        if (recording == null || signals.Count != 11) throw new InvalidOperationException("UI data not bound.");
+        XMinInput.Text = "10"; XMaxInput.Text = "20"; YMinInput.Text = "-50"; YMaxInput.Text = "100"; ApplyAxis();
+        if (Chart.GetBounds() != new ChartBounds(10, 20, -50, 100)) throw new InvalidOperationException("Manual chart bounds failed.");
+        XMinInput.Text = ""; XMaxInput.Text = ""; YMinInput.Text = ""; YMaxInput.Text = ""; ApplyAxis();
+        var bounds = Chart.GetBounds();
+        if (bounds.XMin != recording.Log.Start || bounds.XMax != recording.Log.End || bounds.YMin >= -30 || bounds.YMax <= 90) throw new InvalidOperationException("Auto fit failed.");
+        SignalSearch.Text = "PackVoltage";
+        if (signalView!.Cast<SignalItem>().Count() != 1) throw new InvalidOperationException("Signal search failed.");
+        SignalSearch.Text = "";
+        SetCursor(10.025);
+        if (traceRows.Count != 2 || traceRows.Any(r => r.Frame == null || r.Frame.Time > 10.025)) throw new InvalidOperationException("Trace snapshot failed.");
+        if (DecodedGrid.Items.Count != 6) throw new InvalidOperationException("Trace signals missing.");
+        Fit(); SelectDemoSignals();
+    }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        ApplyTraceLayout();
+        Width = Math.Max(MinWidth, Math.Min(1160, SystemParameters.WorkArea.Width * .82));
+        Height = Math.Max(MinHeight, Math.Min(720, SystemParameters.WorkArea.Height * .92));
+        TraceGrid.ItemsSource = traceRows;
+        SignalList.ItemsSource = signals;
+        signalView = CollectionViewSource.GetDefaultView(signals);
+        signalView.Filter = MatchesSignalList;
+        Chart.CursorChanged += time => { StopPlayback(); SetCursor(time); };
+        Chart.FitRequested += Fit;
+        Chart.ViewChanged += OnChartViewChanged;
+        Chart.MeasurementChanged += UpdateMeasurement;
+        playback.Tick += (_, _) =>
+        {
+            if (recording == null) { StopPlayback(); return; }
+            double t = playbackStart + playbackClock.Elapsed.TotalSeconds;
+            SetCursor(Math.Min(t, recording.Log.End), true);
+            if (t >= recording.Log.End) StopPlayback();
+        };
+        Closing += (_, _) => { loading?.Cancel(); StopPlayback(); Chart.Dispose(); };
+    }
+    private static string F(double value) => value.ToString("G12", CultureInfo.InvariantCulture);
+    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void Maximize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private async void OpenLog_Click(object sender, RoutedEventArgs e)
+    {
+        if (loading != null) return;
+        var dialog = new OpenFileDialog { Filter = "CAN 日志 (*.asc;*.blf)|*.asc;*.blf", Title = "打开 CAN 日志" };
+        if (dialog.ShowDialog(this) == true) await LoadFiles(dialog.FileName, dbcPaths);
+    }
+    private async void OpenDbc_Click(object sender, RoutedEventArgs e)
+    {
+        if (loading != null) return;
+        var dialog = new OpenFileDialog { Filter = "DBC 数据库 (*.dbc)|*.dbc", Multiselect = true, Title = "选择 DBC（可多选；替换当前数据库）" };
+        if (dialog.ShowDialog(this) == true) await LoadFiles(logPath, dialog.FileNames);
+    }
+    public Task OpenPaths(string? log, string? dbc) => LoadFiles(log ?? logPath, dbc == null ? dbcPaths : [dbc]);
+    private async Task LoadFiles(string? newLogPath, string[] newDbcPaths)
+    {
+        if (loading != null) return;
+        using var cts = new CancellationTokenSource(); loading = cts;
+        StopPlayback(); SetBusy(true); StatusLabel.Text = "正在读取文件…";
+        try
+        {
+            var existing = recording;
+            bool reuseLog = newLogPath != null && newLogPath == logPath && existing != null;
+            var progress = new Progress<double>(p => LoadProgress.Value = Math.Clamp(p * .8, 0, .8));
+            var result = await Task.Run(() =>
+            {
+                var db = DbcDatabase.LoadMany(newDbcPaths); cts.Token.ThrowIfCancellationRequested();
+                if (newLogPath == null) return (Recording: (Recording?)null, Database: db);
+                var log = reuseLog ? existing!.Log : LogReader.Load(newLogPath, progress, cts.Token);
+                cts.Token.ThrowIfCancellationRequested();
+                return (Recording: (Recording?)new Recording(log, db, cts.Token), Database: db);
+            }, cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            recording = result.Recording; logPath = newLogPath; dbcPaths = newDbcPaths;
+            Rebuild(); RebuildMessageFilters(result.Database); RefreshSignalFilter();
+            FileLabel.Text = (logPath == null ? "未打开日志" : Path.GetFileName(logPath)) + "   /   " + (dbcPaths.Length == 0 ? "未加载 DBC · 显示原始报文" : string.Join(", ", dbcPaths.Select(Path.GetFileName)));
+            FileLabel.ToolTip = (logPath ?? "") + "\n" + string.Join("\n", dbcPaths);
+            if (recording == null) StatusLabel.Text = $"● DBC 已加载 · {result.Database.Messages.Count} 个报文定义 · 请打开 ASC / BLF";
+            else
+            {
+                StatusLabel.Text = $"● {recording.Log.Frames.Count:N0} 帧 · {recording.MessageFrames.Count} 个报文 · {signals.Count} 个信号 · {recording.Log.End - recording.Log.Start:F3} s · 跳过非 CAN 事件 {recording.Log.SkippedObjects:N0}";
+                var warnings = recording.Log.Warnings.Concat(result.Database.Warnings).ToArray();
+                StatusLabel.ToolTip = warnings.Length == 0 ? StatusLabel.Text : string.Join("\n", warnings);
+                if (warnings.Length > 0) MessageBox.Show(this, string.Join("\n", warnings.Take(12)), "读取提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                if (dbcPaths.Length > 0 && signals.Count == 0) MessageBox.Show(this, "日志已打开，但 DBC 未解码出信号。请核对报文 ID、标准/扩展帧标志和数据长度。", "未匹配到信号", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        catch (OperationCanceledException) { StatusLabel.Text = "已取消读取，保留原有数据。"; }
+        catch (Exception ex) { StatusLabel.Text = "读取失败，保留原有数据。"; MessageBox.Show(this, ex.Message, "无法打开文件", MessageBoxButton.OK, MessageBoxImage.Error); }
+        finally { loading = null; SetBusy(false); }
+    }
+    private void SetBusy(bool busy)
+    {
+        OpenLogButton.IsEnabled = OpenDbcButton.IsEnabled = DemoButton.IsEnabled = !busy;
+        LoadProgress.Value = 0; LoadProgress.Visibility = CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void Cancel_Click(object sender, RoutedEventArgs e) => loading?.Cancel();
+    private void Rebuild()
+    {
+        Chart.SecondaryCursorTime = null;
+        var selected = signals.Where(s => s.Selected).Select(s => s.Series.Key).ToHashSet();
+        signals.Clear(); traceRows.Clear(); allTraceRows.Clear(); DecodedGrid.ItemsSource = null;
+        if (recording != null)
+        {
+            navigation = new TimeNavigation(0, Math.Max(recording.Log.End, 1e-6));
+            int i = 0;
+            foreach (var series in recording.Series)
+            {
+                var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(Palette[i++ % Palette.Length])!; brush.Freeze();
+                var item = new SignalItem { Series = series, Color = brush, Selected = selected.Contains(series.Key) };
+                item.SelectionChanged += SelectionChanged; signals.Add(item);
+            }
+            Chart.RecordStart = 0; Chart.RecordEnd = Math.Max(recording.Log.End, 1e-6);
+            updating = true; Timeline.Minimum = recording.Log.Start; Timeline.Maximum = Math.Max(recording.Log.End, recording.Log.Start + .000001); Timeline.Value = recording.Log.Start; updating = false;
+            StartLabel.Text = $"{recording.Log.Start:F6} s"; EndLabel.Text = $"{recording.Log.End:F6} s";
+        }
+        else navigation = null;
+        Chart.Signals = signals.ToList(); RefreshSignalFilter(); ScrollToFirstFilteredSignal(); Fit(); SetCursor(recording?.Log.Start ?? 0);
+    }
+    private void SelectionChanged()
+    {
+        if (Chart == null) return;
+        RefreshSignalFilter();
+    }
+    private void SignalSearch_Changed(object sender, TextChangedEventArgs e) { signalView?.Refresh(); ScrollToFirstFilteredSignal(); }
+    private void TraceSearch_Changed(object sender, TextChangedEventArgs e) { if (TraceGrid != null) RefreshTrace(); }
+    private void ClearSignals_Click(object sender, RoutedEventArgs e) { foreach (var item in signals) item.Selected = false; }
+    private void Timeline_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (updating || Chart == null) return;
+        if (playback.IsEnabled) { playbackStart = e.NewValue; playbackClock.Restart(); }
+        SetCursor(e.NewValue, true);
+    }
+    private void SetCursor(double time, bool followViewport = false)
+    {
+        if (navigation != null)
+        {
+            navigation.Seek(time, followViewport); time = navigation.Cursor;
+            if (followViewport) ApplySharedViewport();
+        }
+        updating = true; Timeline.Value = time; updating = false;
+        UpdateCursor(time);
+    }
+    private void UpdateCursor(double time)
+    {
+        CursorInput.Text = time.ToString("F6", CultureInfo.InvariantCulture); Chart.CursorTime = time;
+        allTraceRows = [];
+        if (recording != null)
+            foreach (var group in recording.MessageFrames)
+            {
+                int i = Recording.FrameIndexAt(group, time); var frame = i < 0 ? null : group[i]; var identity = group[0];
+                allTraceRows.Add(new TraceRow(identity.Key, identity.Channel, identity.IdText, recording.Database.Find(identity)?.Name ?? "未匹配 DBC", frame?.Time.ToString("F6", CultureInfo.InvariantCulture) ?? "—", frame?.Direction ?? "—", identity.Fd ? "CAN FD" : identity.Remote ? "RTR" : "CAN", frame?.Data.Length.ToString(CultureInfo.InvariantCulture) ?? "—", frame?.DataText ?? "尚未出现", frame) { IsExpanded = isTraceMerged && expandedTraceKeys.Contains(identity.Key) });
+            }
+        RefreshTrace(); Chart.InvalidateVisual();
+    }
+    private void RefreshTrace()
+    {
+        string? key = (TraceGrid.SelectedItem as TraceRow)?.Key;
+        string filter = TraceSearch.Text;
+        traceRows.Clear();
+        foreach (var row in allTraceRows)
+            if (IsMessageIncluded(row.Key) && ($"{row.Id} {row.Name} CH{row.Channel}").Contains(filter, StringComparison.OrdinalIgnoreCase))
+            {
+                if (row.IsExpanded) row.Decoded = DecodeRows(row.Frame);
+                traceRows.Add(row);
+            }
+        TraceGrid.SelectedItem = traceRows.FirstOrDefault(r => r.Key == key) ?? traceRows.FirstOrDefault();
+        UpdateDecoded();
+    }
+    private void Trace_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateDecoded();
+    private void UpdateDecoded()
+    {
+        if (DecodedGrid == null) return;
+        if ((TraceGrid.SelectedItem as TraceRow)?.Frame is not CanFrame frame || recording == null) { DecodedGrid.ItemsSource = null; return; }
+        DecodedGrid.ItemsSource = DecodeRows(frame);
+    }
+    private void CursorInput_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { CommitCursor(); e.Handled = true; } }
+    private void CursorInput_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => CommitCursor();
+    private void CommitCursor()
+    {
+        if (double.TryParse(CursorInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double time) && double.IsFinite(time)) { StopPlayback(); SetCursor(time, true); }
+        else CursorInput.Text = Chart.CursorTime.ToString("F6", CultureInfo.InvariantCulture);
+    }
+    private void Play_Click(object sender, RoutedEventArgs e)
+    {
+        if (playback.IsEnabled) { StopPlayback(); return; }
+        if (recording == null) return;
+        if (Timeline.Value >= recording.Log.End) SetCursor(recording.Log.Start);
+        playbackStart = Timeline.Value; playbackClock.Restart(); playback.Start(); PlayButton.Content = "Ⅱ";
+    }
+    private void StopPlayback() { playback.Stop(); playbackClock.Stop(); if (PlayButton != null) PlayButton.Content = "▶"; }
+    private void Fit_Click(object sender, RoutedEventArgs e) => Fit();
+    private void Fit()
+    {
+        Chart.XMin = Chart.XMax = Chart.YMin = Chart.YMax = null;
+        navigation?.Fit(); Chart.FitY();
+        XMinInput.Text = XMaxInput.Text = YMinInput.Text = YMaxInput.Text = ""; ApplySharedViewport(); Chart.InvalidateVisual();
+    }
+    private static double? Axis(TextBox input)
+    {
+        if (string.IsNullOrWhiteSpace(input.Text)) return null;
+        if (!double.TryParse(input.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) || !double.IsFinite(n)) throw new FormatException("轴范围请输入有限数字，小数点使用英文 .；留空表示自动。");
+        return n;
+    }
+    private void ApplyAxis_Click(object sender, RoutedEventArgs e) => ApplyAxis();
+    private void Axis_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { ApplyAxis(); e.Handled = true; } }
+    private void ApplyAxis()
+    {
+        try
+        {
+            double? x0 = Axis(XMinInput), x1 = Axis(XMaxInput), y0 = Axis(YMinInput), y1 = Axis(YMaxInput);
+            if (navigation != null && (x0 < navigation.Start || x0 > navigation.End || x1 < navigation.Start || x1 > navigation.End))
+                throw new FormatException($"X 轴范围必须在 0 到 {F(recording!.Log.End)} s 之间。");
+            if (x0 != null && x1 != null && x0 >= x1 || y0 != null && y1 != null && y0 >= y1) throw new FormatException("最小值必须小于最大值。");
+            if (x0.HasValue && x1.HasValue && (!double.IsFinite(x1.Value - x0.Value) || x1.Value - x0.Value < 1e-12) || y0.HasValue && y1.HasValue && (!double.IsFinite(y1.Value - y0.Value) || y1.Value - y0.Value < 1e-12)) throw new FormatException("轴跨度过大或过小，请调整范围。");
+            bool xChanged = navigation != null && (navigation.Minimum != x0 || navigation.Maximum != x1);
+            navigation?.SetView(x0, x1, xChanged && !Chart.SecondaryCursorTime.HasValue);
+            Chart.XMin = navigation?.Minimum ?? x0; Chart.XMax = navigation?.Maximum ?? x1;
+            if (Chart.Layout == ChartLayout.Overlay) { Chart.YMin = y0; Chart.YMax = y1; }
+            ApplySharedViewport();
+            if (navigation != null) SetCursor(navigation.Cursor);
+            Chart.InvalidateVisual();
+        }
+        catch (FormatException ex) { MessageBox.Show(this, ex.Message, "轴范围无效", MessageBoxButton.OK, MessageBoxImage.Information); }
+    }
+    private async void Demo_Click(object sender, RoutedEventArgs e)
+    {
+        string directory = Path.Combine(AppContext.BaseDirectory, "samples");
+        await OpenPaths(Path.Combine(directory, "demo.asc"), Path.Combine(directory, "demo.dbc"));
+        if (recording != null) SelectDemoSignals();
+    }
+    public void SelectDemoSignals()
+    {
+        foreach (var signal in signals.Where(s => s.Name is "PackVoltage" or "PackCurrent" or "SOC")) signal.Selected = true;
+        if (recording != null) SetCursor(recording.Log.Start + (recording.Log.End - recording.Log.Start) * .42);
+    }
+    private async void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (loading != null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Handled = true;
+        await OpenDroppedFiles((string[])e.Data.GetData(DataFormats.FileDrop));
+    }
+    private void Window_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O) { OpenLog_Click(sender, e); e.Handled = true; }
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.D) { OpenDbc_Click(sender, e); e.Handled = true; }
+        if (e.Key == Key.Home && Keyboard.FocusedElement is not TextBox) { Fit(); e.Handled = true; }
+    }
+    private async void ExportCsv_Click(object sender, RoutedEventArgs e)
+    {
+        var chosen = signals.Where(s => s.Selected && s.IncludedByFilter).ToArray();
+        if (chosen.Length == 0) { MessageBox.Show(this, "请先在信号栏勾选需要导出的信号。", "导出 CSV"); return; }
+        var dialog = new SaveFileDialog { Filter = "CSV (*.csv)|*.csv", FileName = "signals.csv" };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var writer = new StreamWriter(dialog.FileName, false, new UTF8Encoding(true));
+                writer.WriteLine("Time_s,Channel,Message,Signal,Value,Unit");
+                static string Escape(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
+                foreach (var item in chosen)
+                    foreach (var sample in item.Series.Samples) writer.WriteLine($"{sample.Time.ToString("G17", CultureInfo.InvariantCulture)},{item.Series.Channel},{Escape(item.Series.Message)},{Escape(item.Name)},{sample.Value.ToString("G17", CultureInfo.InvariantCulture)},{Escape(item.Series.Unit)}");
+            });
+            StatusLabel.Text = $"已导出 {chosen.Length} 个信号（全部时间点）：{dialog.FileName}";
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "导出失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+    private void ExportImage_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Filter = "PNG 图像 (*.png)|*.png", FileName = "graphic.png" };
+        if (dialog.ShowDialog(this) != true) return;
+        try { SaveVisual(Chart.CreateExportVisual(), dialog.FileName); StatusLabel.Text = $"图像已保存：{dialog.FileName}"; }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "保存失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+    }
+    private static void SaveVisual(FrameworkElement element, string path)
+    {
+        element.UpdateLayout();
+        var bitmap = new RenderTargetBitmap(Math.Max(1, (int)element.ActualWidth), Math.Max(1, (int)element.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(element); var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(path); png.Save(file);
+    }
+    public void SaveScreenshot(string path) => SaveVisual(this, path);
+    internal void VerifyAbout()
+    {
+        if (UpdateDot.IsVisible) throw new InvalidOperationException("Unexpected update indicator");
+        static string Sample(string version) => System.Text.Json.JsonSerializer.Serialize(new {
+            tag_name = "v" + version, draft = false, prerelease = false,
+            assets = new[] { new { name = $"MessageReader-{version}-Setup.exe", state = "uploaded", size = 10, digest = "sha256:" + new string('a', 64) } }
+        });
+        var next = ReleaseInfo.Parse(Sample("99.0.0"));
+        if (next == null || ReleaseInfo.Parse(Sample(ReleaseInfo.Current.ToString())) != null ||
+            ReleaseInfo.Parse(Sample("1.0.0")) != null || ReleaseInfo.Parse(Sample("99.0.0").Replace("sha256:", "bad:")) != null)
+            throw new InvalidOperationException("Release detection failed");
+        var dialog = new AboutWindow(null) { Owner = this };
+        dialog.Show();
+        dialog.UpdateLayout();
+        if (dialog.UpdateCard.IsVisible) throw new InvalidOperationException("Unexpected update action");
+        SaveVisual(dialog, Path.Combine(AppContext.BaseDirectory, "smoke-about-normal.png"));
+        dialog.SetRelease(next);
+        dialog.UpdateButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        dialog.UpdateLayout();
+        if (!dialog.Later.IsVisible || dialog.Guide.ActualHeight > 258) throw new InvalidOperationException("About layout failed");
+        SaveVisual(dialog, Path.Combine(AppContext.BaseDirectory, "smoke-about.png"));
+        dialog.Close();
+    }
+
+    private void Help_Click(object sender, RoutedEventArgs e) {
+        about = new AboutWindow(release) { Owner = this };
+        about.ShowDialog();
+        about = null;
+    }
+
+    private AboutWindow? about;
+    private ReleaseInfo? release;
+    internal async Task CheckRelease()
+    {
+        try
+        {
+            release = await ReleaseInfo.Latest();
+            if (release == null || !IsVisible) return;
+            UpdateDot.Visibility = Visibility.Visible;
+            about?.SetRelease(release);
+        }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+    }
+    private sealed record TraceRow(string Key, int Channel, string Id, string Name, string Time, string Direction, string Kind, string Length, string Data, CanFrame? Frame) : INotifyPropertyChanged
+    {
+        private bool isExpanded;
+        private IReadOnlyList<DecodedRow> decoded = [];
+        public bool IsExpanded { get => isExpanded; set { if (isExpanded == value) return; isExpanded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded))); } }
+        public IReadOnlyList<DecodedRow> Decoded { get => decoded; set { decoded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Decoded))); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasNoDecoded))); } }
+        public bool HasNoDecoded => decoded.Count == 0;
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+}

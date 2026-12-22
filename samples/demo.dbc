@@ -1,0 +1,31 @@
+VERSION "MessageReader demo"
+
+NS_ :
+    NS_DESC_
+    CM_
+    BA_DEF_
+    BA_
+    VAL_
+    SIG_VALTYPE_
+    SG_MUL_VAL_
+
+BS_:
+BU_: BMS Vehicle
+
+BO_ 256 BatteryStatus: 8 BMS
+ SG_ PackVoltage : 0|16@1+ (0.01,0) [0|655.35] "V" Vehicle
+ SG_ PackCurrent : 16|16@1- (0.1,0) [-3276.8|3276.7] "A" Vehicle
+ SG_ SOC : 32|8@1+ (0.5,0) [0|100] "%" Vehicle
+ SG_ Temperature : 40|8@1+ (1,-40) [-40|215] "degC" Vehicle
+ SG_ State : 48|8@1+ (1,0) [0|3] "" Vehicle
+ SG_ Counter : 56|8@1+ (1,0) [0|255] "" Vehicle
+
+BO_ 512 MotorStatus: 8 Vehicle
+ SG_ Speed : 7|16@0+ (0.1,0) [0|6553.5] "rpm" BMS
+ SG_ Torque : 23|16@0- (0.1,0) [-3276.8|3276.7] "Nm" BMS
+ SG_ Mode M : 32|8@1+ (1,0) [0|1] "" BMS
+ SG_ MotorTemp m0 : 40|8@1+ (1,-40) [-40|215] "degC" BMS
+ SG_ InverterTemp m1 : 40|8@1+ (1,-40) [-40|215] "degC" BMS
+
+VAL_ 256 State 0 "Idle" 1 "Discharge" 2 "Charge" 3 "Fault";
+VAL_ 512 Mode 0 "Motor" 1 "Inverter";
