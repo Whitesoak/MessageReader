@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/MessageReader.Core/MessageReader.Core.csproj" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/MessageReader.App/ReleaseInfo.cs" Link="ReleaseInfo.cs" /></ItemGroup>
 </Project>

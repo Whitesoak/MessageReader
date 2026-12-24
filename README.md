@@ -2,7 +2,9 @@
 
 [下载最新版](https://github.com/Whitesoak/MessageReader/releases/latest) · [源码](https://github.com/Whitesoak/MessageReader)
 
-1.8.0 起，右上角「关于」包含版本号、仓库链接及简明用法。启动时仅向 GitHub 查询最新正式版，不上传日志或 DBC。发现可用更新时显示红点，点击「关于 → 立即更新 → 确认更新」后下载并核对 SHA-256，再关闭程序、原地更新并重启。没有更新或无法联网时不提示。请先保存需要的分析结果。
+1.8.0 起，应用启动时向 GitHub 查询最新正式版，发现更新会在「关于」显示红点。点击「关于 → 立即更新 → 确认更新」，应用会下载并核对安装包大小和 SHA-256，然后关闭程序、原地更新并重启。请先保存分析结果。检查更新不上传日志或 DBC。
+
+从 1.9.1 起，可在「关于」里手动检查更新。网络异常时版本检查最多尝试 3 次，下载中断后自动重试最多 4 次。服务器支持时从已下载的位置继续，否则从头下载。可随时取消下载，取消或校验失败不会启动安装器。1.8.0 和 1.9.0 首次升级仍使用旧下载逻辑，遇到断线可重试或手动安装。
 
 MessageReader 是 Windows 上的 CAN 日志分析工具，支持 ASC / BLF 日志和 DBC 解码。
 
@@ -17,8 +19,8 @@ MessageReader 是 Windows 上的 CAN 日志分析工具，支持 ASC / BLF 日�
 
 ## 直接使用
 
-- **免管理员安装**：运行 `artifacts/MessageReader-1.9.0-Setup.exe`。默认安装到 `%LOCALAPPDATA%\Programs\MessageReader`，创建开始菜单/可选桌面快捷方式。无需联网或另装 .NET、Python、Visual C++ 开发环境。
-- **解压即用**：解压 `artifacts/MessageReader-1.9.0-win-x64-portable.zip`，运行 `MessageReader.exe`。也可直接运行 `artifacts/portable/MessageReader.exe`。
+- **免管理员安装**：运行 `artifacts/MessageReader-1.9.1-Setup.exe`。默认安装到 `%LOCALAPPDATA%\Programs\MessageReader`，创建开始菜单/可选桌面快捷方式。无需联网或另装 .NET、Python、Visual C++ 开发环境。
+- **解压即用**：解压 `artifacts/MessageReader-1.9.1-win-x64-portable.zip`，运行 `MessageReader.exe`。也可直接运行 `artifacts/portable/MessageReader.exe`。
 - 要求 Windows 10 22H2 / Windows 11，x64，支持 DPI 缩放。起始窗口上限为 1160×720，并按屏幕可用区域缩小；可手动最大化。
 - 安装版在 Windows「已安装的应用」中卸载。卸载仅删除安装清单内的文件，保留自行添加的文件。便携版在关闭程序后删除其文件夹即可。
 

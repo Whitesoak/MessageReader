@@ -18,6 +18,10 @@
      </StackPanel>
      <TextBlock Text="CAN 日志分析与 DBC 信号解码" FontSize="13"/>
      <TextBlock Margin="0,10,0,18"><Hyperlink x:Name="Home" Foreground="{StaticResource Blue}" Click="OpenGitHub">https://github.com/Whitesoak/MessageReader</Hyperlink></TextBlock>
+     <StackPanel x:Name="CheckPanel">
+       <Button x:Name="CheckButton" Content="检查更新" HorizontalAlignment="Left" Click="Check_Click"/>
+       <TextBlock x:Name="CheckStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,7,0,0"/>
+     </StackPanel>
      <Border x:Name="UpdateCard" Visibility="Collapsed" Padding="13" CornerRadius="7" Background="{StaticResource Raised}">
       <StackPanel>
        <TextBlock x:Name="UpdateLabel" TextWrapping="Wrap" LineHeight="19"/>

@@ -329,12 +329,12 @@ public partial class MainWindow : Window
         var dialog = new AboutWindow(null) { Owner = this };
         dialog.Show();
         dialog.UpdateLayout();
-        if (dialog.UpdateCard.IsVisible) throw new InvalidOperationException("Unexpected update action");
+        if (dialog.UpdateCard.IsVisible || !dialog.CheckButton.IsVisible) throw new InvalidOperationException("Unexpected update action");
         SaveVisual(dialog, Path.Combine(AppContext.BaseDirectory, "smoke-about-normal.png"));
         dialog.SetRelease(next);
         dialog.UpdateButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         dialog.UpdateLayout();
-        if (!dialog.Later.IsVisible || dialog.Guide.ActualHeight > 258) throw new InvalidOperationException("About layout failed");
+        if (dialog.CheckButton.IsVisible || !dialog.Later.IsVisible || dialog.Guide.ActualHeight > 258) throw new InvalidOperationException("About layout failed");
         SaveVisual(dialog, Path.Combine(AppContext.BaseDirectory, "smoke-about.png"));
         dialog.Close();
     }
@@ -347,16 +347,19 @@ public partial class MainWindow : Window
 
     private AboutWindow? about;
     private ReleaseInfo? release;
-    internal async Task CheckRelease()
+    private Task<ReleaseInfo?>? pendingRelease;
+    internal async Task<bool> CheckRelease()
     {
         try
         {
-            release = await ReleaseInfo.Latest();
-            if (release == null || !IsVisible) return;
-            UpdateDot.Visibility = Visibility.Visible;
+            release = await (pendingRelease ??= ReleaseInfo.Latest());
+            if (!IsVisible) return false;
+            UpdateDot.Visibility = release == null ? Visibility.Collapsed : Visibility.Visible;
             about?.SetRelease(release);
+            return true;
         }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); return false; }
+        finally { pendingRelease = null; }
     }
     // DataGrid tracks row identity in a hash table. Expansion, decoded details and
     // binding subscriptions must not change a selected row's equality/hash code.

@@ -8,6 +8,7 @@ namespace MessageReader.App;
 public partial class AboutWindow : Window
 {
     private bool confirming, downloading;
+    private CancellationTokenSource? transfer;
     private ReleaseInfo? release;
 
     internal AboutWindow(ReleaseInfo? update)
@@ -30,14 +31,32 @@ public partial class AboutWindow : Window
 
     internal void SetRelease(ReleaseInfo? update)
     {
+        if (downloading || update == release && update != null) return;
         release = update;
+        CheckPanel.Visibility = update == null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCard.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
         if (update == null) return;
-        UpdateCard.Visibility = Visibility.Visible;
         Cancel_Click(this, new RoutedEventArgs());
+    }
+
+    private async void Check_Click(object sender, RoutedEventArgs e)
+    {
+        if (Owner is not MainWindow main) return;
+        CheckButton.IsEnabled = false;
+        CheckStatus.Text = "正在连接 GitHub…";
+        bool success = await main.CheckRelease();
+        CheckStatus.Text = success ? "当前已是最新正式版。" : "无法检查更新，请确认网络连接后重试。";
+        CheckButton.IsEnabled = true;
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
+        if (downloading)
+        {
+            transfer?.Cancel();
+            Later.IsEnabled = false;
+            return;
+        }
         confirming = false;
         UpdateLabel.Text = $"发现新版本 v{release?.Version}";
         UpdateButton.Content = "立即更新";
@@ -56,11 +75,15 @@ public partial class AboutWindow : Window
             return;
         }
         downloading = true;
+        using var cancellation = new CancellationTokenSource();
+        transfer = cancellation;
         UpdateButton.IsEnabled = false;
-        Later.Visibility = Visibility.Collapsed;
+        Later.Content = "取消下载";
+        UpdateLabel.ToolTip = null;
         try
         {
-            await release.DownloadAndStart(new Progress<int>(p => UpdateLabel.Text = $"正在下载 v{release.Version}   {p}%"));
+            var progress = new Progress<string>(text => { if (transfer == cancellation) UpdateLabel.Text = text; });
+            await release.DownloadAndStart(progress, cancellation.Token);
             downloading = false;
             Application.Current.Shutdown();
         }
@@ -69,8 +92,14 @@ public partial class AboutWindow : Window
             downloading = false;
             UpdateButton.IsEnabled = true;
             Cancel_Click(sender, e);
-            UpdateLabel.Text = "更新失败，当前版本未更改。请重试或前往 GitHub 下载。";
-            UpdateLabel.ToolTip = ex.Message;
+            UpdateLabel.Text = cancellation.IsCancellationRequested ? "已取消下载，当前版本未更改。" : "更新失败，当前版本未更改。请重试或前往 GitHub 下载。";
+            if (!cancellation.IsCancellationRequested) UpdateLabel.ToolTip = ex.Message;
+        }
+        finally
+        {
+            transfer = null;
+            Later.IsEnabled = true;
+            Later.Content = "取消";
         }
     }
 

@@ -1,6 +1,8 @@
 ﻿using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -34,43 +36,113 @@ internal sealed record ReleaseInfo(Version Version, string FileName, string Dige
         return null;
     }
 
+    private static bool Transient(Exception error) => error switch
+    {
+        HttpRequestException request => request.StatusCode is null or HttpStatusCode.RequestTimeout or
+            HttpStatusCode.TooManyRequests || (int)request.StatusCode >= 500,
+        OperationCanceledException => true,
+        _ => false
+    };
+
     public static async Task<ReleaseInfo?> Latest()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases/latest");
-        request.Headers.UserAgent.ParseAdd($"MessageReader/{Current}");
-        using var response = await Client.SendAsync(request, timeout.Token);
-        if (!response.IsSuccessStatusCode) return null;
-        return Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+        for (int attempt = 0; ; attempt++)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases/latest");
+            request.Headers.UserAgent.ParseAdd($"MessageReader/{Current}");
+            try
+            {
+                using var response = await Client.SendAsync(request, timeout.Token);
+                response.EnsureSuccessStatusCode();
+                return Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+            }
+            catch (Exception ex) when (attempt < 2 && Transient(ex))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1 << attempt));
+            }
+        }
     }
 
-    public async Task DownloadAndStart(IProgress<int> progress)
+    internal async Task DownloadVerified(HttpClient client, Stream output, IProgress<string> progress, CancellationToken token)
+    {
+        const int retries = 4;
+        var buffer = new byte[131072];
+        var idle = TimeSpan.FromSeconds(35);
+        int last = -1;
+        for (int attempt = 0; output.Position < Size; attempt++)
+        {
+            long offset = output.Position;
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{Home}/releases/download/v{Version}/{FileName}");
+            request.Headers.UserAgent.ParseAdd($"MessageReader/{Current}");
+            if (offset != 0) request.Headers.Range = new RangeHeaderValue(offset, null);
+            using var activity = CancellationTokenSource.CreateLinkedTokenSource(token);
+            try
+            {
+                activity.CancelAfter(idle);
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, activity.Token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                if (response.StatusCode == HttpStatusCode.PartialContent)
+                {
+                    var range = response.Content.Headers.ContentRange;
+                    if (range?.Unit != "bytes" || range.From != offset || range.To != Size - 1 || range.Length != Size)
+                        throw new InvalidDataException("服务器返回的续传范围与安装包不一致。");
+                }
+                else if (response.StatusCode == HttpStatusCode.OK)
+                {
+                    // The origin or an intervening cache may ignore Range and return the whole file.
+                    if (offset != 0) { output.SetLength(0); output.Position = 0; last = -1; }
+                }
+                else throw new InvalidDataException("服务器未返回安装包。");
+
+                using var input = await response.Content.ReadAsStreamAsync(activity.Token).ConfigureAwait(false);
+                while (output.Position < Size)
+                {
+                    activity.CancelAfter(idle);
+                    int n;
+                    try { n = await input.ReadAsync(buffer, activity.Token).ConfigureAwait(false); }
+                    catch (IOException ex) { throw new HttpRequestException("下载连接中断。", ex); }
+                    if (n == 0) throw new HttpRequestException("下载提前中断。");
+                    if (output.Position + n > Size) throw new InvalidDataException("安装包大小异常。");
+                    await output.WriteAsync(buffer.AsMemory(0, n), token).ConfigureAwait(false);
+                    int percent = (int)(100 * output.Position / Size);
+                    if (last != percent)
+                    {
+                        last = percent;
+                        progress.Report($"正在下载 v{Version}   {percent}%");
+                    }
+                }
+                long expected = Size - (response.StatusCode == HttpStatusCode.PartialContent ? offset : 0);
+                if (response.Content.Headers.ContentLength is long length ? length != expected :
+                    await input.ReadAsync(buffer.AsMemory(0, 1), activity.Token).ConfigureAwait(false) != 0)
+                    throw new InvalidDataException("安装包长度异常。");
+            }
+            catch (Exception ex) when (attempt < retries && !token.IsCancellationRequested && Transient(ex))
+            {
+                progress.Report($"连接中断，正在重试 {attempt + 1}/{retries} · 已下载 {100 * output.Position / Size}%");
+                await Task.Delay(TimeSpan.FromSeconds(1 << attempt), token).ConfigureAwait(false);
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        progress.Report("正在校验安装包…");
+        output.Position = 0;
+        byte[] hash = await SHA256.HashDataAsync(output, token).ConfigureAwait(false);
+        if (output.Length != Size || !Convert.ToHexString(hash).Equals(Digest, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("安装包校验失败。");
+    }
+
+    public async Task DownloadAndStart(IProgress<string> progress, CancellationToken token)
     {
         string target = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         string dir = Directory.CreateTempSubdirectory("MessageReader-").FullName;
         string file = Path.Combine(dir, FileName);
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
-            using var response = await Client.GetAsync($"{Home}/releases/download/v{Version}/{FileName}", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            response.EnsureSuccessStatusCode();
-            using var input = await response.Content.ReadAsStreamAsync(timeout.Token);
-            using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
-            using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
-            {
-                var buffer = new byte[131072];
-                int n, last = -1;
-                while ((n = await input.ReadAsync(buffer, timeout.Token)) > 0)
-                {
-                    if (output.Position + n > Size) throw new InvalidDataException("安装包大小异常");
-                    hash.AppendData(buffer, 0, n);
-                    await output.WriteAsync(buffer.AsMemory(0, n), timeout.Token);
-                    int percent = (int)(100 * output.Position / Size);
-                    if (last != percent) progress.Report(last = percent);
-                }
-                if (output.Length != Size || !Convert.ToHexString(hash.GetHashAndReset()).Equals(Digest, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("安装包校验失败");
-            }
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromMinutes(15));
+            await using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 131072, true))
+                await DownloadVerified(Client, output, progress, timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
             var start = new ProcessStartInfo(file) { UseShellExecute = false, WorkingDirectory = dir };
             start.ArgumentList.Add("--update");
             start.ArgumentList.Add(target);

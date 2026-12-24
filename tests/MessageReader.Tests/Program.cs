@@ -90,3 +90,5 @@ checks += SignalFilterTests.Run();
 Console.WriteLine($"PASS total {checks:N0} assertions, including signal filter combinations and wildcards.");
 checks += ValueAxisTests.Run();
 Console.WriteLine($"PASS total {checks:N0} assertions, including integer / decimal Y axis ticks.");
+await UpdateTests.Run();
+Console.WriteLine("PASS update retry, HTTP range, cancellation and installer verification.");
