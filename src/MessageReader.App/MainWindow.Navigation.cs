@@ -84,8 +84,11 @@ public partial class MainWindow
         if (sender == DecodedGrid && keys.Length > 1)
             foreach (var row in DecodedGrid.Items.OfType<DecodedRow>().Where(r => keys.Contains(r.Key)))
                 if (!DecodedGrid.SelectedItems.Contains(row)) DecodedGrid.SelectedItems.Add(row);
+        var data = new DataObject();
+        if (dragItem is TraceRow message) data.SetData(MessageDragFormat, message.Key);
+        if (keys.Length > 0) data.SetData(ChartWorkspace.SignalDragFormat, keys);
         dragItem = null; dragSignalKeys = [];
-        if (keys.Length > 0) DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(ChartWorkspace.SignalDragFormat, keys), DragDropEffects.Copy);
+        if (data.GetFormats().Length > 0) DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Copy);
     }
     private static DataGrid? FindDataGrid(DependencyObject source)
     {
@@ -115,7 +118,8 @@ public partial class MainWindow
         if (added == null) return;
         if (signals.Any(s => chosen.Contains(s.Series.Key) && !s.IncludedByFilter)) ClearSignalFilter();
         // Clear an existing search so the newly added signal is immediately visible.
-        SignalSearch.Text = ""; SignalList.ScrollIntoView(added);
+        SignalSearch.Text = ""; SignalList.SelectedItem = added; SignalList.ScrollIntoView(added);
+        if (ViewPicker.SelectedIndex == 2) ViewPicker.SelectedIndex = 0;
         StatusLabel.Text = $"已添加 {chosen.Count} 个信号到 Graphic · 三种布局共用 X 轴";
     }
     private void Decoded_DoubleClick(object sender, MouseButtonEventArgs e)

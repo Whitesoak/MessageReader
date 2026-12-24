@@ -65,6 +65,18 @@ public sealed class ChartWorkspace : Grid, IDisposable
     public event Action? FitRequested;
     public event Action? MeasurementChanged;
     internal SignalChart OverlayChart => overlay;
+    internal IEnumerable<SignalChart> VisibleCharts => individual.Count == 0 ? [overlay] : individual.Values;
+    internal SignalChart ChartFor(SignalItem item) => individual.GetValueOrDefault(item.Series.Key, overlay);
+    internal bool ShowCursor { get; set; } = true;
+    internal bool DragZoom { get; set; }
+    internal bool ShowSamples { get; set; }
+    private bool windowsVisible = true;
+    internal void SetWindowsVisible(bool visible)
+    {
+        windowsVisible = visible;
+        foreach (var window in windows.Values)
+            if (visible) window.Show(); else window.Hide();
+    }
     public int IndividualChartCount => individual.Count;
     public int FloatingWindowCount => windows.Count;
     public IReadOnlyList<SignalChart> IndividualCharts => individual.Values.ToList();
@@ -94,6 +106,9 @@ public sealed class ChartWorkspace : Grid, IDisposable
     {
         chart.RecordStart = start; chart.RecordEnd = Math.Max(end, start + 1e-6); chart.CursorTime = cursor;
         chart.SecondaryCursorTime = secondaryCursor;
+        chart.ShowCursor = ShowCursor;
+        chart.DragZoom = DragZoom;
+        chart.ShowSamples = ShowSamples;
         chart.XMin = xMin; chart.XMax = xMax; chart.InvalidateVisual();
     }
     private void Wire(SignalChart chart, SignalItem? item)
@@ -175,7 +190,7 @@ public sealed class ChartWorkspace : Grid, IDisposable
                 }
                 else
                 {
-                    var owner = Window.GetWindow(this);
+                    var owner = Application.Current.MainWindow;
                     var window = new SignalWindow($"{item.Name} · CH {item.Series.Channel} · {item.Series.Message}", panel)
                     {
                         Width = 560, Height = 350, MinWidth = 390, MinHeight = 240,
@@ -186,7 +201,8 @@ public sealed class ChartWorkspace : Grid, IDisposable
                     };
                     window.Closed += (_, _) => { if (!rebuilding && !disposed) item.Selected = false; };
                     window.PreviewKeyDown += (_, e) => { if (e.Key == Key.Home && Keyboard.FocusedElement is not TextBox) { FitRequested?.Invoke(); e.Handled = true; } };
-                    windows[item.Series.Key] = window; window.Show();
+                    windows[item.Series.Key] = window;
+                    if (windowsVisible) window.Show();
                     content.Children.Add(ActivateButton(item, window)); index++;
                 }
             }

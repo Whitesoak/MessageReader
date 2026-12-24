@@ -17,6 +17,7 @@ public partial class App : Application
                 await main.OpenPaths(Path.Combine(AppContext.BaseDirectory, "samples", "demo.asc"), Path.Combine(AppContext.BaseDirectory, "samples", "demo.dbc"));
                 main.SelectDemoSignals(); main.VerifyUi(); main.UpdateLayout();
                 await main.VerifyTraceLayoutAsync();
+                await main.VerifyWorkspaceAsync();
                 await main.VerifyLinkedUiAsync();
                 await main.VerifyRangeSelectionAsync();
                 await main.VerifyChartGesturesAsync();

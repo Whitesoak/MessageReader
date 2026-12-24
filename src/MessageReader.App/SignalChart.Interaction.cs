@@ -7,7 +7,8 @@ namespace MessageReader.App;
 public sealed partial class SignalChart
 {
     private enum Region { None, Plot, TimeAxis, ValueAxis }
-    private enum DragAction { None, Plot, TimeAxis, ValueAxis, FirstCursor, SecondCursor }
+    private enum DragAction { None, Plot, TimeAxis, ValueAxis, FirstCursor, SecondCursor, Zoom }
+    private Rect? zoomRect;
     private DragAction dragAction;
     private bool keyboardSecondaryCursor;
     private Region RegionAt(Point point)
@@ -76,7 +77,7 @@ public sealed partial class SignalChart
     private double CursorAt(Point point) => Math.Clamp(TimeAt(point.X), RecordStart, Math.Max(RecordStart, RecordEnd));
     internal bool MoveCursorByPixel(int direction)
     {
-        if (direction is not (-1 or 1)) return false;
+        if (!ShowCursor || direction is not (-1 or 1)) return false;
         RefreshGeometry();
         double pixelWidth = 1 / System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
         double step = (bounds.XMax - bounds.XMin) * pixelWidth / plot.Width;
@@ -96,6 +97,7 @@ public sealed partial class SignalChart
     }
     private DragAction CursorHit(Point point)
     {
+        if (!ShowCursor) return DragAction.None;
         if (point.Y < plot.Top - 8 || point.Y > plot.Bottom + 3) return DragAction.None;
         double first = Math.Abs(point.X - Map(CursorTime, bounds.YMin).X);
         double second = SecondaryCursorTime.HasValue ? Math.Abs(point.X - Map(SecondaryCursorTime.Value, bounds.YMin).X) : double.PositiveInfinity;
@@ -115,7 +117,9 @@ public sealed partial class SignalChart
     {
         RefreshGeometry();
         var region = RegionAt(point); if (region == Region.None) return false;
-        dragAction = CursorHit(point);
+        dragAction = DragZoom && region == Region.Plot ? DragAction.Zoom : CursorHit(point);
+        if (!DragZoom && region == Region.Plot && SecondaryCursorTime.HasValue && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            dragAction = DragAction.SecondCursor;
         if (dragAction == DragAction.None) dragAction = region switch { Region.ValueAxis => DragAction.ValueAxis, Region.TimeAxis => DragAction.TimeAxis, _ => DragAction.Plot };
         if (dragAction == DragAction.SecondCursor) keyboardSecondaryCursor = true;
         else if (dragAction is DragAction.FirstCursor or DragAction.Plot) keyboardSecondaryCursor = false;
@@ -126,6 +130,12 @@ public sealed partial class SignalChart
         if (pressed is not Point start) return;
         if (Math.Abs(point.X - start.X) > 3 || Math.Abs(point.Y - start.Y) > 3) moved = true;
         if (!moved) return;
+        if (dragAction == DragAction.Zoom)
+        {
+            zoomRect = Rect.Intersect(plot, new Rect(start, point));
+            InvalidateVisual();
+            return;
+        }
         if (dragAction == DragAction.FirstCursor) { CursorChanged?.Invoke(CursorAt(point)); return; }
         if (dragAction == DragAction.SecondCursor) { SecondaryCursorChanged?.Invoke(CursorAt(point)); return; }
         var current = GetBounds();
@@ -154,18 +164,27 @@ public sealed partial class SignalChart
         base.OnMouseMove(e); var point = e.GetPosition(this);
         if (pressed != null && e.LeftButton == MouseButtonState.Pressed) { ContinueDrag(point, Keyboard.Modifiers); return; }
         RefreshGeometry(); var region = RegionAt(point);
-        Cursor = CursorHit(point) != DragAction.None || region == Region.TimeAxis ? Cursors.SizeWE : region == Region.ValueAxis ? Cursors.SizeNS : region == Region.Plot ? Cursors.SizeAll : Cursors.Arrow;
+        Cursor = DragZoom && region == Region.Plot ? Cursors.Cross : CursorHit(point) != DragAction.None || region == Region.TimeAxis ? Cursors.SizeWE : region == Region.ValueAxis ? Cursors.SizeNS : region == Region.Plot ? Cursors.SizeAll : Cursors.Arrow;
         if (region != Region.Plot) { tip.IsOpen = false; return; }
         double time = TimeAt(point.X);
         var values = Signals.Where(s => s.Selected && s.IncludedByFilter).Select(s =>
         {
-            return $"{s.Name}: {CursorReadout.At(s.Series, time)}";
+            return $"{s.Name}: {s.ReadAt(time)}";
         }).Take(15);
         tip.Content = $"t = {time:F6} s\n" + (SecondaryCursorTime.HasValue ? $"Δt = {TimeAxis.FormatDelta(CursorTime, SecondaryCursorTime.Value)}\n" : "") + string.Join("\n", values);
         tip.PlacementTarget = this; tip.IsOpen = Signals.Any(s => s.Selected);
     }
     internal void EndDrag(Point? releasePoint = null)
     {
+        if (DragZoom && dragAction == DragAction.Zoom && zoomRect is { Width: >= 4, Height: >= 4 } box)
+        {
+            double ValueAt(double y) => dragBounds.YMin + (plot.Bottom - y) / plot.Height * (dragBounds.YMax - dragBounds.YMin);
+            double left = TimeAt(box.Left), right = TimeAt(box.Right);
+            var range = new ChartBounds(left, right, ValueAt(box.Bottom), ValueAt(box.Top));
+            Emit(range, true);
+            if (right - left >= TimeAxis.MinimumStepSeconds) Emit(range, false);
+        }
+        if (zoomRect != null) { zoomRect = null; InvalidateVisual(); }
         if (pressed != null && releasePoint is Point point && !moved)
         {
             if (dragAction == DragAction.SecondCursor) SecondaryCursorChanged?.Invoke(CursorAt(point));
@@ -177,5 +196,9 @@ public sealed partial class SignalChart
     {
         base.OnMouseLeftButtonUp(e); if (pressed != null) { EndDrag(e.GetPosition(this)); e.Handled = true; }
     }
-    protected override void OnLostMouseCapture(MouseEventArgs e) { base.OnLostMouseCapture(e); pressed = null; dragAction = DragAction.None; }
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e); pressed = null; dragAction = DragAction.None;
+        if (zoomRect != null) { zoomRect = null; InvalidateVisual(); }
+    }
 }

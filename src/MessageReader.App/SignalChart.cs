@@ -13,7 +13,11 @@ public sealed partial class SignalChart : FrameworkElement
     private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(143, 155, 173));
     private static readonly Brush Blue = new SolidColorBrush(Color.FromRgb(88, 166, 255));
     private static readonly Brush Orange = new SolidColorBrush(Color.FromRgb(255, 180, 91));
-    private static readonly Pen GridPen = new(new SolidColorBrush(Color.FromRgb(43, 49, 61)), 1);
+    private static readonly Brush MajorGrid = new SolidColorBrush(Color.FromRgb(50, 59, 73));
+    private static readonly Brush MinorGrid = new SolidColorBrush(Color.FromRgb(32, 39, 50));
+    internal bool ShowCursor { get; set; } = true;
+    internal bool ShowSamples { get; set; }
+    internal bool DragZoom { get; set; }
     public List<SignalItem> Signals { get; set; } = [];
     public double RecordStart { get; set; }
     public double RecordEnd { get; set; } = 1;
@@ -55,10 +59,14 @@ public sealed partial class SignalChart : FrameworkElement
         foreach (var signal in Signals.Where(s => s.Selected && s.IncludedByFilter))
         {
             var samples = signal.Series.Samples;
-            if (samples.Count == 0 || samples[^1].Time < x0 || samples[0].Time > x1) continue;
-            int index = Math.Max(0, signal.Series.IndexAt(x0));
-            if (index >= samples.Count || samples[index].Time > x1) continue;
-            for (; index < samples.Count && samples[index].Time <= x1; index++) { low = Math.Min(low, samples[index].Value); high = Math.Max(high, samples[index].Value); }
+            double from = x0 - signal.OffsetX, to = x1 - signal.OffsetX;
+            if (samples.Count == 0 || samples[^1].Time < from || samples[0].Time > to) continue;
+            int index = Math.Max(0, signal.Series.IndexAt(from));
+            for (; index < samples.Count && samples[index].Time <= to; index++)
+            {
+                double value = samples[index].Value + signal.OffsetY;
+                low = Math.Min(low, value); high = Math.Max(high, value);
+            }
         }
         if (!double.IsFinite(low)) { low = 0; high = 1; }
         double padding = low == high ? Math.Max(Math.Abs(low) * 0.05, 1) : (high - low) * 0.07;
@@ -76,40 +84,67 @@ public sealed partial class SignalChart : FrameworkElement
     }
     private void DrawSeries(DrawingContext dc, SignalItem signal)
     {
-        var s = signal.Series.Samples;
-        if (s.Count == 0) return;
-        if (s[^1].Time < bounds.XMin || s[0].Time > bounds.XMax) return;
-        int first = Math.Max(0, signal.Series.IndexAt(bounds.XMin)), last = signal.Series.IndexAt(bounds.XMax);
-        if (first > last || last < 0) return;
-        // Keep temporal order, first/last and both extrema in each horizontal pixel bucket.
-        // Narrow spikes remain visible even for recordings with millions of samples.
+        var samples = signal.Series.Samples;
+        double from = bounds.XMin - signal.OffsetX, to = bounds.XMax - signal.OffsetX;
+        if (samples.Count == 0 || samples[^1].Time < from || samples[0].Time > to) return;
+        int first = Math.Max(0, signal.Series.IndexAt(from)), last = signal.Series.IndexAt(to);
+        if (first > last) return;
+
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double pixels = plot.Width * scale;
+        bool dense = last - first > pixels * 2;
+        double xFactor = pixels / (bounds.XMax - bounds.XMin);
+        Point At(int index) => Map(Math.Max(bounds.XMin, samples[index].Time + signal.OffsetX), samples[index].Value + signal.OffsetY);
+        double Column(int index) => Math.Floor((samples[index].Time - from) * xFactor);
+        Point previous = At(first);
         var geometry = new StreamGeometry();
-        using (var ctx = geometry.Open())
+        using (var path = geometry.Open())
         {
-            Point previous = Map(Math.Max(bounds.XMin, s[first].Time), s[first].Value);
-            ctx.BeginFigure(previous, false, false);
-            int index = first;
-            while (index <= last)
+            path.BeginFigure(previous, false, false);
+            void Append(int index)
             {
-                int start = index, min = index, max = index;
-                int pixel = (int)Map(s[index].Time, 0).X;
-                while (index + 1 <= last && (int)Map(s[index + 1].Time, 0).X == pixel)
-                {
-                    index++;
-                    if (s[index].Value < s[min].Value) min = index;
-                    if (s[index].Value > s[max].Value) max = index;
-                }
-                foreach (int i in new[] { start, min, max, index }.Distinct().Order())
-                {
-                    var point = Map(Math.Max(bounds.XMin, s[i].Time), s[i].Value);
-                    ctx.LineTo(new Point(point.X, previous.Y), true, false);
-                    ctx.LineTo(point, true, false); previous = point;
-                }
-                index++;
+                var point = At(index);
+                if (point.X != previous.X) path.LineTo(new Point(point.X, previous.Y), true, false);
+                if (point.Y != previous.Y) path.LineTo(point, true, false);
+                previous = point;
             }
-            double endX = last == s.Count - 1 ? Map(s[^1].Time, 0).X : plot.Right;
-            if (endX > previous.X) ctx.LineTo(new Point(endX, previous.Y), true, false);
+            for (int i = first + 1; i <= last; i++)
+            {
+                Append(i);
+                if (!dense) continue;
+                // Preserve both extrema, in time order, plus the first/last value per device pixel.
+                int start = i, min = i, max = i;
+                double column = Column(i);
+                while (i < last && Column(i + 1) == column)
+                {
+                    i++;
+                    if (samples[i].Value < samples[min].Value) min = i;
+                    if (samples[i].Value > samples[max].Value) max = i;
+                }
+                if (min > max) (min, max) = (max, min);
+                if (min > start && min < i) Append(min);
+                if (max > start && max < i && max != min) Append(max);
+                if (i > start) Append(i);
+            }
+            if (last + 1 < samples.Count && previous.X < plot.Right)
+                path.LineTo(new Point(plot.Right, previous.Y), true, false);
         }
-        geometry.Freeze(); dc.DrawGeometry(null, new Pen(signal.Color, 1.6), geometry);
+        geometry.Freeze();
+        dc.DrawGeometry(null, new Pen(signal.Color, 1.5) { LineJoin = PenLineJoin.Bevel }, geometry);
+        // Never imply extra time coverage to make an isolated sample visible.
+        if (first == last && last + 1 == samples.Count)
+            dc.DrawEllipse(signal.Color, null, previous, 2.4, 2.4);
+        else if (ShowSamples)
+        {
+            double priorX = double.NegativeInfinity;
+            for (int i = first; i <= last; i++)
+            {
+                if (samples[i].Time < from) continue;
+                var point = At(i);
+                if (point.X - priorX < 4 && i != last) continue;
+                dc.DrawEllipse(signal.Color, null, point, 2, 2);
+                priorX = point.X;
+            }
+        }
     }
 }

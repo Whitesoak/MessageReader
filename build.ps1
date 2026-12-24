@@ -47,6 +47,9 @@ if (-not $SkipTests) {
     Copy-Item -LiteralPath artifacts/portable/smoke-cursor-export.png -Destination artifacts/MessageReader-cursor-export.png -Force
     Copy-Item -LiteralPath artifacts/portable/smoke-cursor-overlap.png -Destination artifacts/MessageReader-cursor-overlap.png -Force
     Copy-Item -LiteralPath artifacts/portable/smoke-trace-merged.png -Destination artifacts/MessageReader-trace-merged.png -Force
+    Copy-Item -LiteralPath artifacts/portable/smoke-explorer.png -Destination artifacts/MessageReader-trace-explorer.png -Force
+    Copy-Item -LiteralPath artifacts/portable/smoke-detached.png -Destination artifacts/MessageReader-detached.png -Force
+    Copy-Item -LiteralPath artifacts/portable/smoke-dense-grid.png -Destination artifacts/MessageReader-dense-grid.png -Force
 }
 Copy-Item -LiteralPath README.md,THIRD-PARTY-NOTICES.md -Destination artifacts/portable -Force
 $runtimeNotices = @('LICENSE.TXT','THIRD-PARTY-NOTICES.TXT')

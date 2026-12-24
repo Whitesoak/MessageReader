@@ -27,7 +27,6 @@ public partial class MainWindow : Window
     private readonly HashSet<string> expandedTraceKeys = [];
     private bool isTraceMerged;
     private ICollectionView? signalView;
-    private List<TraceRow> allTraceRows = [];
     private readonly DispatcherTimer playback = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private readonly Stopwatch playbackClock = new();
     private double playbackStart;
@@ -54,6 +53,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        StopRules.ItemsSource = stopRules;
+        PassRules.ItemsSource = passRules;
         ApplyTraceLayout();
         Width = Math.Max(MinWidth, Math.Min(1160, SystemParameters.WorkArea.Width * .82));
         Height = Math.Max(MinHeight, Math.Min(720, SystemParameters.WorkArea.Height * .92));
@@ -72,7 +73,7 @@ public partial class MainWindow : Window
             SetCursor(Math.Min(t, recording.Log.End), true);
             if (t >= recording.Log.End) StopPlayback();
         };
-        Closing += (_, _) => { loading?.Cancel(); StopPlayback(); Chart.Dispose(); };
+        Closing += (_, _) => { graphicsWindow = null; loading?.Cancel(); StopPlayback(); Chart.Dispose(); };
     }
     private static string F(double value) => value.ToString("G12", CultureInfo.InvariantCulture);
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -136,9 +137,10 @@ public partial class MainWindow : Window
     private void Cancel_Click(object sender, RoutedEventArgs e) => loading?.Cancel();
     private void Rebuild()
     {
+        ResetTraceSource();
         Chart.SecondaryCursorTime = null;
         var selected = signals.Where(s => s.Selected).Select(s => s.Series.Key).ToHashSet();
-        signals.Clear(); traceRows.Clear(); allTraceRows.Clear(); DecodedGrid.ItemsSource = null;
+        signals.Clear(); traceRows.Clear(); DecodedGrid.ItemsSource = null;
         if (recording != null)
         {
             navigation = new TimeNavigation(0, Math.Max(recording.Log.End, 1e-6));
@@ -162,7 +164,7 @@ public partial class MainWindow : Window
         RefreshSignalFilter();
     }
     private void SignalSearch_Changed(object sender, TextChangedEventArgs e) { signalView?.Refresh(); ScrollToFirstFilteredSignal(); }
-    private void TraceSearch_Changed(object sender, TextChangedEventArgs e) { if (TraceGrid != null) RefreshTrace(); }
+    private void TraceSearch_Changed(object sender, TextChangedEventArgs e) { chronologicalFrames = null; if (TraceGrid != null) RefreshTrace(); }
     private void ClearSignals_Click(object sender, RoutedEventArgs e) { foreach (var item in signals) item.Selected = false; }
     private void Timeline_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -183,30 +185,20 @@ public partial class MainWindow : Window
     private void UpdateCursor(double time)
     {
         CursorInput.Text = time.ToString("F6", CultureInfo.InvariantCulture); Chart.CursorTime = time;
-        allTraceRows = [];
-        if (recording != null)
-            foreach (var group in recording.MessageFrames)
-            {
-                int i = Recording.FrameIndexAt(group, time); var frame = i < 0 ? null : group[i]; var identity = group[0];
-                allTraceRows.Add(new TraceRow(identity.Key, identity.Channel, identity.IdText, recording.Database.Find(identity)?.Name ?? "未匹配 DBC", frame?.Time.ToString("F6", CultureInfo.InvariantCulture) ?? "—", frame?.Direction ?? "—", identity.Fd ? "CAN FD" : identity.Remote ? "RTR" : "CAN", frame?.Data.Length.ToString(CultureInfo.InvariantCulture) ?? "—", frame?.DataText ?? "尚未出现", frame) { IsExpanded = isTraceMerged && expandedTraceKeys.Contains(identity.Key) });
-            }
         RefreshTrace(); Chart.InvalidateVisual();
     }
-    private void RefreshTrace()
+    private void Trace_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        string? key = (TraceGrid.SelectedItem as TraceRow)?.Key;
-        string filter = TraceSearch.Text;
-        traceRows.Clear();
-        foreach (var row in allTraceRows)
-            if (IsMessageIncluded(row.Key) && ($"{row.Id} {row.Name} CH{row.Channel}").Contains(filter, StringComparison.OrdinalIgnoreCase))
-            {
-                if (row.IsExpanded) row.Decoded = DecodeRows(row.Frame);
-                traceRows.Add(row);
-            }
-        TraceGrid.SelectedItem = traceRows.FirstOrDefault(r => r.Key == key) ?? traceRows.FirstOrDefault();
+        if (refreshingTrace || e.Source != TraceGrid) return;
+        if (Chronological && e.AddedItems.Count == 1 && e.AddedItems[0] is TraceRow { Frame: { } frame })
+        {
+            StopPlayback();
+            refreshingTrace = true;
+            try { SetCursor(frame.Time, true); }
+            finally { refreshingTrace = false; }
+        }
         UpdateDecoded();
     }
-    private void Trace_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateDecoded();
     private void UpdateDecoded()
     {
         if (DecodedGrid == null) return;
@@ -225,12 +217,14 @@ public partial class MainWindow : Window
         if (playback.IsEnabled) { StopPlayback(); return; }
         if (recording == null) return;
         if (Timeline.Value >= recording.Log.End) SetCursor(recording.Log.Start);
-        playbackStart = Timeline.Value; playbackClock.Restart(); playback.Start(); PlayButton.Content = "Ⅱ";
+        playbackStart = Timeline.Value; playbackClock.Restart(); playback.Start(); GraphPlay.Content = PlayButton.Content = "Ⅱ";
     }
-    private void StopPlayback() { playback.Stop(); playbackClock.Stop(); if (PlayButton != null) PlayButton.Content = "▶"; }
+    private void StopPlayback() { playback.Stop(); playbackClock.Stop(); if (PlayButton != null) GraphPlay.Content = PlayButton.Content = "▶"; }
     private void Fit_Click(object sender, RoutedEventArgs e) => Fit();
     private void Fit()
     {
+        foreach (var signal in signals.Where(s => s.OffsetX != 0 || s.OffsetY != 0)) signal.ResetOffsets();
+        UpdateMeasurement();
         Chart.XMin = Chart.XMax = Chart.YMin = Chart.YMax = null;
         navigation?.Fit(); Chart.FitY();
         XMinInput.Text = XMaxInput.Text = YMinInput.Text = YMaxInput.Text = ""; ApplySharedViewport(); Chart.InvalidateVisual();
@@ -281,6 +275,7 @@ public partial class MainWindow : Window
     }
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && Chart.DragZoom) { BoxZoom.IsChecked = false; BoxZoom_Click(sender, e); e.Handled = true; }
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O) { OpenLog_Click(sender, e); e.Handled = true; }
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.D) { OpenDbc_Click(sender, e); e.Handled = true; }
         if (e.Key == Key.Home && Keyboard.FocusedElement is not TextBox) { Fit(); e.Handled = true; }
@@ -363,8 +358,21 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
     }
-    private sealed record TraceRow(string Key, int Channel, string Id, string Name, string Time, string Direction, string Kind, string Length, string Data, CanFrame? Frame) : INotifyPropertyChanged
+    // DataGrid tracks row identity in a hash table. Expansion, decoded details and
+    // binding subscriptions must not change a selected row's equality/hash code.
+    private sealed class TraceRow(string key, int channel, string id, string name, string time, string direction, string kind, string length, string data, CanFrame? frame, int eventIndex) : INotifyPropertyChanged
     {
+        public string Key { get; } = key;
+        public int Channel { get; } = channel;
+        public string Id { get; } = id;
+        public string Name { get; } = name;
+        public string Time { get; } = time;
+        public string Direction { get; } = direction;
+        public string Kind { get; } = kind;
+        public string Length { get; } = length;
+        public string Data { get; } = data;
+        public CanFrame? Frame { get; } = frame;
+        public string ExpansionKey { get; } = eventIndex < 0 ? key : $"{key}#{eventIndex}";
         private bool isExpanded;
         private IReadOnlyList<DecodedRow> decoded = [];
         public bool IsExpanded { get => isExpanded; set { if (isExpanded == value) return; isExpanded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded))); } }

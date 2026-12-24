@@ -11,12 +11,40 @@ public sealed partial class SignalChart
     internal TimeAxis CurrentTimeAxis { get { RefreshGeometry(); return TimeAxis.Create(bounds.XMin, bounds.XMax, plot.Width); } }
     internal ValueAxis CurrentValueAxis { get { RefreshGeometry(); return ValueAxis.Create(bounds.YMin, bounds.YMax, plot.Height); } }
     internal IReadOnlyList<ChartCursorReading> CursorReadings => Signals.Where(s => s.Selected && s.IncludedByFilter)
-        .Select(s => new ChartCursorReading(s, CursorReadout.At(s.Series, CursorTime), SecondaryCursorTime.HasValue ? CursorReadout.At(s.Series, SecondaryCursorTime.Value) : null)).ToList();
+        .Select(s => new ChartCursorReading(s, s.ReadAt(CursorTime), SecondaryCursorTime.HasValue ? s.ReadAt(SecondaryCursorTime.Value) : null)).ToList();
     private void RefreshGeometry()
     {
-        double top = 46;
-        plot = new Rect(78, top, Math.Max(1, ActualWidth - 118), Math.Max(1, ActualHeight - top - 42));
+        double top = 39;
+        plot = new Rect(70, top, Math.Max(1, ActualWidth - 104), Math.Max(1, ActualHeight - top - 32));
         bounds = GetBounds();
+    }
+    // Subdivide the labelled intervals, including the partial ones at both edges.
+    // Work in local coordinates to avoid rounding errors with large timestamps.
+    private void DrawGrid(DrawingContext dc, bool vertical, double step, double anchor)
+    {
+        double low = vertical ? bounds.XMin : bounds.YMin;
+        double high = vertical ? bounds.XMax : bounds.YMax;
+        double length = vertical ? plot.Width : plot.Height;
+        double spacing = length * (step / (high - low));
+        if (!double.IsFinite(spacing) || spacing <= 0) return;
+        int parts = spacing >= 170 ? 10 : spacing >= 48 ? 5 : spacing >= 20 ? 2 : 1;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double scale = vertical ? dpi.DpiScaleX : dpi.DpiScaleY;
+        var major = new Pen(MajorGrid, 1 / scale);
+        var minor = new Pen(MinorGrid, 1 / scale);
+        double origin = (anchor - low) / (high - low) * length;
+        double increment = spacing / parts;
+        int first = (int)Math.Ceiling(-origin / increment - 1e-7);
+        for (int i = first; i < first + 2048; i++)
+        {
+            double p = origin + i * increment;
+            if (p > length + 1e-6) break;
+            double coordinate = vertical ? plot.Left + p : plot.Bottom - p;
+            coordinate = (Math.Floor(coordinate * scale) + .5) / scale;
+            Pen pen = i % parts == 0 ? major : minor;
+            if (vertical) dc.DrawLine(pen, new Point(coordinate, plot.Top), new Point(coordinate, plot.Bottom));
+            else dc.DrawLine(pen, new Point(plot.Left, coordinate), new Point(plot.Right, coordinate));
+        }
     }
     protected override void OnRender(DrawingContext dc)
     {
@@ -25,16 +53,17 @@ public sealed partial class SignalChart
         RefreshGeometry();
         if (ActualWidth < 130 || ActualHeight < 80) return;
         var axis = TimeAxis.Create(bounds.XMin, bounds.XMax, plot.Width);
+        var values = ValueAxis.Create(bounds.YMin, bounds.YMax, plot.Height);
+        DrawGrid(dc, true, axis.StepSeconds, axis.Ticks.Count > 0 ? axis.Ticks[0].Time : bounds.XMin);
+        DrawGrid(dc, false, values.Step, values.Ticks.Count > 0 ? values.Ticks[0].Value : bounds.YMin);
         foreach (var tick in axis.Ticks)
         {
             double x = Map(tick.Time, bounds.YMin).X;
-            dc.DrawLine(GridPen, new Point(x, plot.Top), new Point(x, plot.Bottom));
-            Text(dc, tick.Label, x - tick.Label.Length * 2.8, plot.Bottom + 7, Muted);
+            Text(dc, tick.Label, x - tick.Label.Length * 2.8, plot.Bottom + 3, Muted);
         }
-        foreach (var tick in ValueAxis.Create(bounds.YMin, bounds.YMax, plot.Height).Ticks)
+        foreach (var tick in values.Ticks)
         {
             double y = Map(bounds.XMin, tick.Value).Y;
-            dc.DrawLine(GridPen, new Point(plot.Left, y), new Point(plot.Right, y));
             Text(dc, tick.Label, plot.Left - 10, y - 6, Muted, right: true);
         }
         Text(dc, axis.Title, plot.Right, ActualHeight - 14, Muted, 9, true);
@@ -47,19 +76,20 @@ public sealed partial class SignalChart
             if (right > left) dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(15, 255, 180, 91)), null, new Rect(left, plot.Top, right - left, plot.Height));
         }
         foreach (var signal in selected) DrawSeries(dc, signal);
-        DrawTimeCursor(dc, CursorTime, Blue, "Y1", selected, false);
+        if (ShowCursor) DrawTimeCursor(dc, CursorTime, Blue, "Y1", selected, false);
         if (SecondaryCursorTime is double y2) DrawTimeCursor(dc, y2, Orange, "Y2", selected, true);
+        if (zoomRect is Rect zoom) dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(42, 88, 166, 255)), new Pen(Blue, 1), zoom);
         dc.Pop();
         if (selected.Count == 0) Text(dc, Signals.Any(s => !s.IncludedByFilter) ? "无匹配的已勾选信号，请调整过滤条件" : "在左侧勾选信号，开始查看曲线", plot.Left + Math.Max(10, (plot.Width - 280) / 2), plot.Top + plot.Height / 2 - 7, Muted, 13);
 
         string Outside(double time) => time < bounds.XMin ? " ◀" : time > bounds.XMax ? " ▶" : "";
-        Text(dc, $"Y1 {CursorTime:F6} s" + Outside(CursorTime), 10, 3, Blue, 10);
+        if (ShowCursor) Text(dc, $"Y1 {CursorTime:F6} s" + Outside(CursorTime), 10, 3, Blue, 10);
         if (SecondaryCursorTime is double measure)
         {
             Text(dc, $"Y2 {measure:F6} s" + Outside(measure), Math.Max(145, ActualWidth * .35), 3, Orange, 10);
             Text(dc, "Δt " + TimeAxis.FormatDelta(CursorTime, measure), Math.Max(280, ActualWidth * .7), 3, Orange, 10);
         }
-        else Text(dc, "＋ Y2：显示第二条竖线及信号读数", 180, 3, Muted, 10);
+        else if (ShowCursor) Text(dc, "双游标可测量 Δt 和 ΔY", 180, 3, Muted, 10);
         // Full readouts remain in the signal sidebar; this row also labels the
         // curve directly in stacked/floating charts and in exported images.
         double legendX = 10;
@@ -69,7 +99,7 @@ public sealed partial class SignalChart
             if (legendX > ActualWidth - 20) break;
             string name = reading.Signal.Name.Length > 22 ? reading.Signal.Name[..19] + "…" : reading.Signal.Name;
             legendX += Text(dc, name + "  ", legendX, 22, reading.Signal.Color, 10);
-            legendX += Text(dc, "Y1=" + reading.Y1, legendX, 22, Blue, 10);
+            if (ShowCursor) legendX += Text(dc, "Y1=" + reading.Y1, legendX, 22, Blue, 10);
             if (reading.Y2 != null) legendX += Text(dc, "  Y2=" + reading.Y2, legendX, 22, Orange, 10);
             legendX += 22;
         }
@@ -98,9 +128,10 @@ public sealed partial class SignalChart
         Text(dc, name, labelX, plot.Top + (secondary ? 25 : 5), brush, 10);
         foreach (var signal in selected)
         {
-            int i = signal.Series.IndexAt(time);
-            if (i >= 0 && time <= signal.Series.Samples[^1].Time)
-                dc.DrawEllipse(secondary ? brush : signal.Color, null, Map(time, signal.Series.Samples[i].Value), 3, 3);
+            double sampleTime = time - signal.OffsetX;
+            int i = signal.Series.IndexAt(sampleTime);
+            if (i >= 0 && sampleTime <= signal.Series.Samples[^1].Time)
+                dc.DrawEllipse(secondary ? brush : signal.Color, null, Map(time, signal.Series.Samples[i].Value + signal.OffsetY), 3, 3);
         }
     }
 }

@@ -11,6 +11,16 @@ public sealed class SignalItem : INotifyPropertyChanged
     public required Brush Color { get; init; }
     public string Name => Series.Name;
     public string Subtitle => $"CH {Series.Channel} · {Series.Message}  [{Series.Unit}]";
+    private double offsetX, offsetY;
+    public double OffsetX { get => offsetX; set { offsetX = value; Notify(nameof(OffsetLabel)); } }
+    public double OffsetY { get => offsetY; set { offsetY = value; Notify(nameof(OffsetLabel)); } }
+    public string OffsetLabel => offsetX == 0 && offsetY == 0 ? "" : $"偏移 X {offsetX:G5} s  Y {offsetY:G5}";
+    public void ResetOffsets() { OffsetX = OffsetY = 0; }
+    public string ReadAt(double time) => CursorReadout.At(Series, time - OffsetX);
+    private bool showReadout = true;
+    public bool ShowReadout { get => showReadout; set { if (showReadout == value) return; showReadout = value; Notify(); } }
+    private string difference = "—";
+    public string Difference { get => difference; set { if (difference == value) return; difference = value; Notify(); } }
     private bool selected;
     public bool Selected { get => selected; set { if (selected == value) return; selected = value; Notify(); SelectionChanged?.Invoke(); } }
     public bool IncludedByFilter { get; set; } = true;

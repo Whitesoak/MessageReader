@@ -41,7 +41,7 @@ public partial class MainWindow
         TraceSplitter.Visibility = DecodedGrid.Visibility = isTraceMerged ? Visibility.Collapsed : Visibility.Visible;
         foreach (var row in traceRows)
         {
-            row.IsExpanded = isTraceMerged && expandedTraceKeys.Contains(row.Key);
+            row.IsExpanded = isTraceMerged && expandedTraceKeys.Contains(row.ExpansionKey);
             if (row.IsExpanded) row.Decoded = DecodeRows(row.Frame);
         }
     }
@@ -52,10 +52,10 @@ public partial class MainWindow
         row.IsExpanded = toggle.IsChecked == true;
         if (row.IsExpanded)
         {
-            expandedTraceKeys.Add(row.Key);
+            expandedTraceKeys.Add(row.ExpansionKey);
             row.Decoded = DecodeRows(row.Frame);
         }
-        else expandedTraceKeys.Remove(row.Key);
+        else expandedTraceKeys.Remove(row.ExpansionKey);
         e.Handled = true;
     }
 
@@ -64,7 +64,7 @@ public partial class MainWindow
         if (!isTraceMerged) TraceLayoutPicker.SelectedIndex = 0;
         foreach (var row in traceRows)
         {
-            expandedTraceKeys.Add(row.Key);
+            expandedTraceKeys.Add(row.ExpansionKey);
             row.Decoded = DecodeRows(row.Frame);
             row.IsExpanded = true;
         }
