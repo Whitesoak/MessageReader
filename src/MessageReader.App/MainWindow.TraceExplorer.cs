@@ -14,8 +14,8 @@ public partial class MainWindow
     private sealed record TraceRule(string Key, string Label);
     private readonly ObservableCollection<TraceRule> stopRules = [], passRules = [];
     private readonly HashSet<int> hiddenChannels = [];
-    private List<CanFrame>? chronologicalFrames;
-    private List<List<CanFrame>>? presetGroups;
+    private IReadOnlyList<CanFrame>? chronologicalFrames;
+    private List<IReadOnlyList<CanFrame>>? presetGroups;
     private int? requestedIndex;
     private int tracePage = -1;
     private double? clearedThrough;
@@ -152,13 +152,13 @@ public partial class MainWindow
             && (frame.Remote ? rtr : frame.Fd ? fd : can);
     }
 
-    private List<List<CanFrame>> PresetGroups()
+    private List<IReadOnlyList<CanFrame>> PresetGroups()
     {
         if (presetGroups != null) return presetGroups;
         var include = FramePredicate();
         // A disabled direction can exclude millions of frames. Do not scan them again on every playback tick.
         presetGroups = include == null ? recording!.MessageFrames :
-            recording!.MessageFrames.Select(g => g.Where(include).ToList()).Where(g => g.Count != 0).ToList();
+            recording!.MessageFrames.Select(g => Recording.FilterGroup(g, include)).Where(g => g.Count != 0).ToList();
         return presetGroups;
     }
 
@@ -213,7 +213,7 @@ public partial class MainWindow
             var include = FramePredicate();
             bool all = keys.Count == recording.MessageFrames.Count;
             chronologicalFrames = all && include == null && !clearedThrough.HasValue ? recording.Log.Frames :
-                recording.Log.Frames.Where(f => !(f.Time <= clearedThrough) && (all || keys.Contains((f.Channel, f.Id, f.Extended))) && (include == null || include(f))).ToList();
+                recording.TraceFrames(f => (all || keys.Contains((f.Channel, f.Id, f.Extended))) && (include == null || include(f)), clearedThrough);
             expandedTraceKeys.RemoveWhere(key => key.Contains('#'));
             tracePage = -1;
         }
@@ -222,7 +222,7 @@ public partial class MainWindow
         if (page != tracePage)
         {
             traceRows.Clear();
-            for (int i = page * PageSize; i < Math.Min((page + 1) * PageSize, chronologicalFrames.Count); i++)
+            for (int i = page * PageSize; i < Math.Min((page + 1L) * PageSize, chronologicalFrames.Count); i++)
             {
                 var frame = chronologicalFrames[i];
                 traceRows.Add(CreateTraceRow(frame, frame, i == 0 ? null : chronologicalFrames[i - 1], i));

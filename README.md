@@ -8,6 +8,14 @@
 
 MessageReader 是 Windows 上的 CAN 日志分析工具，支持 ASC / BLF 日志和 DBC 解码。
 
+## 1.10.0 长时间 BLF
+
+- BLF 读取时分块建立本机临时索引。Trace 保留全部支持的 CAN 帧，同时间戳按文件顺序排列。Graphic 缩小时按像素保留峰谷，放大、游标和 CSV 使用原始采样。
+- 状态栏显示总帧数和时长，超过一天时小时数继续累加。点击时间轴两端的数字定位首帧或末帧。时间输入框接受秒数和 `时:分:秒`，例如 `24:00:00` 或 `26:15:30.250`。逐帧模式每页 512 帧，输入时间可直接跳页。
+- 重新打开同一路径会重新读取文件。只替换 DBC 时复用已有 BLF 索引。文件头声明的长度大于实际文件时会提示截断。
+- 临时索引在 Windows 临时目录中，每帧约占 14 字节加实际数据长度。压缩 BLF 的索引可能大于原文件，严重乱序时还需要临时排序空间。文件名提示显示索引占用。换日志或退出后自动释放，导出中的数据保留至导出结束。
+- 已用 1.12 亿帧、时长约 31 小时、大小超过 5 GiB 的合成 BLF 验证跨日定位和末帧。可加载的规模还取决于临时磁盘余量、信号数量和内存。单个日志最多 2,147,483,647 帧，单个 BLF 容器仍有 256 MiB 保护限制。
+
 ## 1.9.0 工作区与工具栏
 
 - **View** 可选合并显示、分开窗口、仅 Trace、仅 Graphic。分开时可把 Graphic 拖到另一块屏幕，两个窗口共用时间和信号选择。关闭 Graphic 窗口即回到合并显示。
@@ -19,8 +27,8 @@ MessageReader 是 Windows 上的 CAN 日志分析工具，支持 ASC / BLF 日�
 
 ## 直接使用
 
-- **免管理员安装**：运行 `artifacts/MessageReader-1.9.1-Setup.exe`。默认安装到 `%LOCALAPPDATA%\Programs\MessageReader`，创建开始菜单/可选桌面快捷方式。无需联网或另装 .NET、Python、Visual C++ 开发环境。
-- **解压即用**：解压 `artifacts/MessageReader-1.9.1-win-x64-portable.zip`，运行 `MessageReader.exe`。也可直接运行 `artifacts/portable/MessageReader.exe`。
+- **免管理员安装** 运行 `artifacts/MessageReader-1.10.0-Setup.exe`。默认安装到 `%LOCALAPPDATA%\Programs\MessageReader`，创建开始菜单和可选桌面快捷方式。无需联网或另装 .NET、Python、Visual C++ 开发环境。
+- **解压即用** 解压 `artifacts/MessageReader-1.10.0-win-x64-portable.zip`，运行 `MessageReader.exe`。也可直接运行 `artifacts/portable/MessageReader.exe`。
 - 要求 Windows 10 22H2 / Windows 11，x64，支持 DPI 缩放。起始窗口上限为 1160×720，并按屏幕可用区域缩小；可手动最大化。
 - 安装版在 Windows「已安装的应用」中卸载。卸载仅删除安装清单内的文件，保留自行添加的文件。便携版在关闭程序后删除其文件夹即可。
 
@@ -58,7 +66,7 @@ MessageReader 是 Windows 上的 CAN 日志分析工具，支持 ASC / BLF 日�
 - DBC：Intel/Motorola 位序、1–64 bit 整数、有符号数、factor/offset、`VAL_` 枚举、`SIG_VALTYPE_` 32/64 bit IEEE 浮点、普通/扩展多路复用（`SG_MUL_VAL_`）。UTF-8 / GB18030 文本。暂不实现 J1939 PGN 通配匹配、DBC 属性驱动的无效值过滤或字符串信号。
 - 合并模式共用 Y 轴；分层和小窗模式每信号独立 Y 轴。数值采用 double，64 bit 整数超过 2^53 时物理值显示存在浮点精度限制。
 - 曲线采用采样保持的阶梯显示；多路复用信号在下一次有效采样前保持最后值。Trace 解码只显示当前帧中有效的多路复用分支。绘图按像素保留峰谷，不丢弃原始导出采样。
-- 日志异步加载、可取消，失败时保留已有数据；帧和解码序列存储在内存中，不是无限容量的流式数据库。可处理规模取决于可用内存和解码信号数量。
+- 日志异步加载、可取消，读取失败时保留已有数据。ASC 继续使用内存存储，BLF 使用分块索引。
 - Graphic 用于日志信号绘图及 PNG 导出，不对外部位图做信号识别。
 
 ## 源码与构建
@@ -88,6 +96,13 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ```powershell
 dotnet run --project tests/MessageReader.Tests -c Release -- .
+```
+
+长日志测试可选，下面两条命令先生成合成 BLF，再核对首尾帧和跨日定位。需预留约 5.4 GB 文件空间和 2.5 GB 临时索引空间。
+
+```powershell
+dotnet run --project tests/MessageReader.Tests -c Release -- --generate-long artifacts/day-long.blf
+dotnet run --project tests/MessageReader.Tests -c Release -- --inspect artifacts/day-long.blf samples/demo.dbc
 ```
 
 样本由 python-can 和 cantools 独立编码，测试逐帧比较 ASC/BLF 解码与 oracle。无需重新生成即可运行测试。只有重新生成样本时才需要 `python-can`、`cantools` 和 Python。

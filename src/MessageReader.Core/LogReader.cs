@@ -16,7 +16,11 @@ public static class LogReader
             ".blf" => ReadBlf(path, progress, token),
             _ => throw new InvalidDataException("请选择 .asc 或 .blf 文件。")
         };
-        result.Finish(); progress?.Report(1); return result;
+        try
+        {
+            result.Finish(); progress?.Report(1); return result;
+        }
+        catch { result.Dispose(); throw; }
     }
     private static LogData ReadAsc(string path, IProgress<double>? progress, CancellationToken token)
     {
@@ -76,7 +80,7 @@ public static class LogReader
                 if (direction is not ("Rx" or "Tx" or "RX" or "TX")) throw new FormatException("报文方向无效");
                 byte[] data = new byte[length];
                 for (int j = 0; j < length; j++) data[j] = Convert.ToByte(t[dataIndex + j], hex ? 16 : 10);
-                log.Frames.Add(new CanFrame(time, channel, id, extended, fd, remote, direction, data, dlc));
+                log.MemoryFrames.Add(new CanFrame(time, channel, id, extended, fd, remote, direction, data, dlc));
             }
             catch (Exception ex) when (ex is FormatException or IndexOutOfRangeException or OverflowException)
             {
@@ -92,13 +96,36 @@ public static class LogReader
     private static bool Signature(ReadOnlySpan<byte> b, int p) => b.Length - p >= 4 && b[p..(p + 4)].SequenceEqual("LOBJ"u8);
     private static LogData ReadBlf(string path, IProgress<double>? progress, CancellationToken token)
     {
-        var log = new LogData(); using var stream = File.OpenRead(path);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.SequentialScan);
+        token.ThrowIfCancellationRequested();
+        for (int pass = 0; ; pass++)
+        {
+            var store = new FrameStore();
+            var log = new LogData { Store = store };
+            try
+            {
+                using var writer = new FrameWriter(store, token, pass != 0);
+                ReadContainers(stream, log, writer, progress, token);
+                writer.Finish();
+                return log;
+            }
+            catch (FrameWriter.NeedMerge) when (pass == 0) { log.Dispose(); stream.Position = 0; }
+            catch { log.Dispose(); throw; }
+        }
+    }
+    private static void ReadContainers(FileStream stream, LogData log, FrameWriter writer, IProgress<double>? progress, CancellationToken token)
+    {
         byte[] header = new byte[16]; stream.ReadExactly(header);
         if (!header.AsSpan(0, 4).SequenceEqual("LOGG"u8)) throw new InvalidDataException("不是有效的 BLF 文件（缺少 LOGG 文件头）。");
         uint fileHeaderSize = U32(header, 4);
         if (fileHeaderSize < 72 || fileHeaderSize > stream.Length) throw new InvalidDataException("BLF 文件头长度无效。");
+        stream.ReadExactly(header.AsSpan(0, 8));
+        ulong declaredLength = U64(header, 0);
+        if (declaredLength > (ulong)stream.Length)
+            throw new InvalidDataException($"BLF 可能被截断。文件头声明 {declaredLength:N0} 字节，实际只有 {stream.Length:N0} 字节。");
         stream.Position = fileHeaderSize;
-        byte[] tail = [];
+        byte[] body = [], joined = [];
+        int tail = 0, lastProgress = -1;
         while (stream.Position < stream.Length)
         {
             token.ThrowIfCancellationRequested();
@@ -107,46 +134,53 @@ public static class LogReader
             if (!Signature(header, 0)) throw new InvalidDataException($"BLF 对象头无效，文件偏移 {stream.Position - 16}。");
             int size = checked((int)U32(header, 8)); uint type = U32(header, 12);
             if (size < 16 || size > 256 * 1024 * 1024 || size - 16 > stream.Length - stream.Position) throw new InvalidDataException("BLF 对象长度无效或文件被截断。");
-            byte[] body = new byte[size - 16]; stream.ReadExactly(body);
+            if (body.Length < size - 16) body = new byte[Math.Max(size - 16, 131072)];
+            stream.ReadExactly(body.AsSpan(0, size - 16));
             int padding = size % 4;
             if (padding > stream.Length - stream.Position) throw new InvalidDataException("BLF 对象填充被截断。");
             stream.Position += padding;
             if (type != 10) { log.SkippedObjects++; continue; }
-            if (body.Length < 16) throw new InvalidDataException("BLF 日志容器头无效。");
+            if (size < 32) throw new InvalidDataException("BLF 日志容器头无效。");
             int expected = checked((int)U32(body, 8));
             if (expected < 0 || expected > 256 * 1024 * 1024) throw new InvalidDataException("BLF 容器解压长度超出范围。");
-            byte[] payload;
+            if (joined.Length < tail + expected) Array.Resize(ref joined, Math.Max(tail + expected, 262144));
+            var payload = joined.AsSpan(tail, expected);
             ushort method = U16(body, 0);
-            if (method == 0) payload = body[16..];
+            if (method == 0)
+            {
+                if (size - 32 != expected) throw new InvalidDataException("BLF 日志容器长度不符。");
+                body.AsSpan(16, expected).CopyTo(payload);
+            }
             else if (method == 2)
             {
-                using var compressed = new MemoryStream(body, 16, body.Length - 16, false);
+                using var compressed = new MemoryStream(body, 16, size - 32, false);
                 using var zlib = new ZLibStream(compressed, CompressionMode.Decompress);
-                payload = new byte[expected]; zlib.ReadExactly(payload);
+                zlib.ReadExactly(payload);
                 if (zlib.ReadByte() != -1) throw new InvalidDataException("BLF 容器解压长度与声明不符。");
             }
             else throw new InvalidDataException($"不支持 BLF 压缩方式 {method}，仅支持原始 / zlib。");
-            if (payload.Length != expected) throw new InvalidDataException("BLF 日志容器长度不符。");
-            byte[] joined = new byte[tail.Length + payload.Length]; tail.CopyTo(joined, 0); payload.CopyTo(joined, tail.Length);
-            tail = ParseObjects(joined, log, token);
-            progress?.Report((double)stream.Position / stream.Length);
+            var bytes = joined.AsSpan(0, tail + expected);
+            int consumed = ParseObjects(bytes, log, writer, token);
+            bytes[consumed..].CopyTo(joined);
+            tail = bytes.Length - consumed;
+            int percent = (int)(stream.Position * 1000.0 / stream.Length);
+            if (percent != lastProgress) { progress?.Report(percent / 1000.0); lastProgress = percent; }
         }
-        if (tail.Any(b => b != 0)) throw new InvalidDataException("BLF 最后一个报文被截断。");
-        return log;
+        if (joined.AsSpan(0, tail).ContainsAnyExcept((byte)0)) throw new InvalidDataException("BLF 最后一个报文被截断。");
     }
-    private static byte[] ParseObjects(byte[] bytes, LogData log, CancellationToken token)
+    private static int ParseObjects(ReadOnlySpan<byte> b, LogData log, FrameWriter writer, CancellationToken token)
     {
-        ReadOnlySpan<byte> b = bytes; int p = 0, count = 0;
+        int p = 0, count = 0;
         while (p < b.Length)
         {
             if ((count++ & 4095) == 0) token.ThrowIfCancellationRequested();
             int begin = p;
             while (!Signature(b, p) && p < b.Length && p - begin < 8) p++;
-            if (b.Length - p < 16) return bytes[begin..];
+            if (b.Length - p < 16) return begin;
             if (!Signature(b, p)) throw new InvalidDataException("BLF 容器内部对象头无效。");
             int headerSize = U16(b, p + 4), version = U16(b, p + 6), size = checked((int)U32(b, p + 8)); uint type = U32(b, p + 12);
             if (size < 16 || size > 256 * 1024 * 1024 || headerSize < 16 || headerSize > size) throw new InvalidDataException("BLF 内部对象大小无效。");
-            if (size > b.Length - p) return bytes[p..];
+            if (size > b.Length - p) return p;
             if (version is not (1 or 2)) { log.SkippedObjects++; p += size; continue; }
             if (headerSize < (version == 1 ? 32 : 40)) throw new InvalidDataException("BLF 时间戳头无效。");
             uint timeFlags = U32(b, p + 16);
@@ -177,14 +211,14 @@ public static class LogReader
                 byte[] padded = new byte[length];
                 if (length > 64 || dlc > 15) throw new InvalidDataException("BLF CAN FD 长度超范围。");
                 data.Slice(offset, Math.Min(length, end - offset)).CopyTo(padded);
-                log.Frames.Add(new CanFrame(time, channel, id & 0x1FFFFFFF, (id & 0x80000000) != 0, fd, remote, direction, remote ? [] : padded, dlc));
+                writer.Add(new CanFrame(time, channel, id & 0x1FFFFFFF, (id & 0x80000000) != 0, fd, remote, direction, remote ? [] : padded, dlc));
                 p += size; continue;
             }
             else { log.SkippedObjects++; p += size; continue; }
             if (length > 64 || dlc > 15 || offset + length > data.Length) throw new InvalidDataException("BLF 报文长度无效。");
-            log.Frames.Add(new CanFrame(time, channel, id & 0x1FFFFFFF, (id & 0x80000000) != 0, fd, remote, direction, data.Slice(offset, length).ToArray(), dlc));
+            writer.Add(new CanFrame(time, channel, id & 0x1FFFFFFF, (id & 0x80000000) != 0, fd, remote, direction, data.Slice(offset, length).ToArray(), dlc));
             p += size;
         }
-        return [];
+        return p;
     }
 }

@@ -45,4 +45,25 @@ public sealed class TimeNavigation
         Minimum = low; Maximum = low + span;
     }
     public void Fit() { Minimum = Maximum = null; }
+
+    public static string FormatElapsed(double seconds)
+    {
+        if (seconds < 0 || seconds > 1e12) return $"{seconds:F3} s";
+        long ms = (long)Math.Round(seconds * 1000);
+        return $"{ms / 3600000:00}:{ms / 60000 % 60:00}:{ms / 1000 % 60:00}.{ms % 1000:000}";
+    }
+
+    // TimeSpan's hh component wraps at 24 hours. A recording can span several days.
+    public static bool TryParseTime(string input, out double time)
+    {
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        if (double.TryParse(input, System.Globalization.NumberStyles.Float, culture, out time)) return double.IsFinite(time);
+        var parts = input.Trim().Split(':');
+        if (parts.Length != 3 || !int.TryParse(parts[0], out int hours) || hours < 0 ||
+            !int.TryParse(parts[1], out int minutes) || minutes is < 0 or >= 60 ||
+            !double.TryParse(parts[2], System.Globalization.NumberStyles.AllowDecimalPoint, culture, out double seconds) ||
+            !double.IsFinite(seconds) || seconds is < 0 or >= 60) return false;
+        time = hours * 3600.0 + minutes * 60 + seconds;
+        return true;
+    }
 }

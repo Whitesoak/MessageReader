@@ -113,7 +113,8 @@ public partial class MainWindow
 
     private static void VerifyPlotPixels()
     {
-        var series = new SignalSeries { Key = "test", Channel = 1, Name = "test", Message = "test", Unit = "" };
+        var samples = new List<Sample>();
+        var series = new SignalSeries { Key = "test", Channel = 1, Name = "test", Message = "test", Unit = "", Samples = samples };
         var signal = new SignalItem { Series = series, Selected = true, Color = Brushes.Lime };
         var chart = new SignalChart { Signals = [signal], ShowCursor = false, RecordEnd = 10, YMin = -1, YMax = 1 };
         var size = new Size(640, 320);
@@ -128,11 +129,11 @@ public partial class MainWindow
             bitmap.CopyPixels(new Int32Rect((int)(plot.Left + plot.Width * time / 10) - 3, (int)(plot.Bottom - plot.Height * (value + 1) / 2) - 3, 7, 7), pixels, 28, 0);
             return Enumerable.Range(0, 49).Any(i => pixels[i * 4 + 1] > 120);
         }
-        series.Samples.Add(new Sample(3, .5));
+        samples.Add(new Sample(3, .5));
         if (!HasSample(3, .5) || HasSample(4, .5)) throw new InvalidOperationException("Isolated sample was lost or extended past its end.");
-        series.Samples.Clear();
+        samples.Clear();
         for (int i = 0; i < 10000; i++)
-            series.Samples.Add(new Sample(i * .001, i == 5001 ? .85 : i == 5002 ? -.75 : 0));
+            samples.Add(new Sample(i * .001, i == 5001 ? .85 : i == 5002 ? -.75 : 0));
         if (!HasSample(5, .85) || !HasSample(5, -.75)) throw new InvalidOperationException("Subpixel spikes were lost.");
     }
 }

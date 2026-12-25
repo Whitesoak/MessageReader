@@ -2,6 +2,17 @@ using System.Globalization;
 using System.Text.Json;
 using MessageReader.Core;
 
+if (args is ["--inspect", var path, ..])
+{
+    LongLogTests.Inspect(path, args.ElementAtOrDefault(2));
+    return;
+}
+if (args is ["--generate-long", var output])
+{
+    LongLogTests.Generate(output, 112_000_000);
+    return;
+}
+
 string root = args.Length > 0 ? Path.GetFullPath(args[0]) : Directory.GetCurrentDirectory();
 string sample = Path.Combine(root, "samples");
 int checks = 0;
@@ -11,7 +22,7 @@ void Throws(Action action, string description) { bool thrown = false; try { acti
 var db = DbcDatabase.Load(Path.Combine(sample, "demo.dbc"));
 Check(db.Messages.Count == 2, "DBC message count");
 var asc = LogReader.Load(Path.Combine(sample, "demo.asc"));
-var blf = LogReader.Load(Path.Combine(sample, "demo.blf"));
+using var blf = LogReader.Load(Path.Combine(sample, "demo.blf"));
 Check(asc.Frames.Count == 2402 && blf.Frames.Count == 2402, "independent ASC/BLF frame count");
 using var oracle = JsonDocument.Parse(File.ReadAllText(Path.Combine(sample, "oracle.json")));
 int index = 0;
@@ -37,7 +48,8 @@ var series = rec.Series.First(s => s.Name == "PackVoltage");
 Check(series.IndexAt(.075) == 1 && series.IndexAt(-1) == -1, "signal binary search");
 foreach (string file in new[] { "formats.asc", "formats.blf", "uncompressed.blf" })
 {
-    var frames = LogReader.Load(Path.Combine(sample, file)).Frames;
+    using var fixture = LogReader.Load(Path.Combine(sample, file));
+    var frames = fixture.Frames;
     Check(frames.Count == 4, "format fixture " + file);
     Check(frames[0].Extended && frames[0].Id == 0x18FF0101 && frames[0].Channel == 2, "extended ID / channel " + file);
     Check(frames[1].Fd && frames[1].Data.Length == 64 && frames[1].Data[63] == 63, "64-byte CAN FD " + file);
@@ -45,7 +57,7 @@ foreach (string file in new[] { "formats.asc", "formats.blf", "uncompressed.blf"
     Check(frames[3].Fd && frames[3].Channel == 3 && frames[3].Data.Length == 12, "FD non-linear DLC " + file);
 }
 var relative = LogReader.Load(Path.Combine(sample, "relative.asc"));
-var advanced = LogReader.Load(Path.Combine(sample, "advanced.blf"));
+using var advanced = LogReader.Load(Path.Combine(sample, "advanced.blf"));
 Check(advanced.Frames.Count == 2 && advanced.SkippedObjects == 1, "cross-container objects and unknown object count");
 Near(.125, advanced.Frames[0].Time, "10 microsecond timestamp");
 Check(advanced.Frames[0].Id == 0x1234 && advanced.Frames[0].Extended && advanced.Frames[0].Direction == "Tx", "CAN_MESSAGE2");
@@ -62,6 +74,8 @@ fp.TryRaw(BitConverter.GetBytes(1.25f), out raw); Near(3.5, fp.Physical(raw), "I
 using var cts = new CancellationTokenSource(); cts.Cancel();
 Throws(() => LogReader.Load(Path.Combine(sample, "demo.blf"), token: cts.Token), "cancellation");
 string temp = Path.Combine(root, "artifacts", "test-temp"); Directory.CreateDirectory(temp);
+LongLogTests.Run(temp, db, asc, blf);
+Console.WriteLine("PASS paged BLF, stable merge, filtered Trace, full-resolution signal samples and day-long time input.");
 File.WriteAllText(Path.Combine(temp, "invalid.asc"), "base hex timestamps absolute\n0.1 1 100 Rx d 8 01 02\n");
 Throws(() => LogReader.Load(Path.Combine(temp, "invalid.asc")), "malformed ASC rejected");
 File.WriteAllBytes(Path.Combine(temp, "truncated.blf"), File.ReadAllBytes(Path.Combine(sample, "demo.blf"))[..200]);

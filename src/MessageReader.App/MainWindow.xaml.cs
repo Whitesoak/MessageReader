@@ -19,6 +19,7 @@ namespace MessageReader.App;
 public partial class MainWindow : Window
 {
     private Recording? recording;
+    private readonly HashSet<Task> exports = [];
     private string? logPath;
     private string[] dbcPaths = [];
     private CancellationTokenSource? loading;
@@ -74,6 +75,14 @@ public partial class MainWindow : Window
             if (t >= recording.Log.End) StopPlayback();
         };
         Closing += (_, _) => { graphicsWindow = null; loading?.Cancel(); StopPlayback(); Chart.Dispose(); };
+        Closed += (_, _) => ReleaseLog(recording?.Log);
+    }
+    private async void ReleaseLog(LogData? log)
+    {
+        if (log == null) return;
+        // An in-flight CSV export may still be enumerating samples from this file.
+        try { await Task.WhenAll(exports).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing); }
+        finally { log.Dispose(); }
     }
     private static string F(double value) => value.ToString("G12", CultureInfo.InvariantCulture);
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -89,36 +98,51 @@ public partial class MainWindow : Window
     {
         if (loading != null) return;
         var dialog = new OpenFileDialog { Filter = "DBC 数据库 (*.dbc)|*.dbc", Multiselect = true, Title = "选择 DBC（可多选；替换当前数据库）" };
-        if (dialog.ShowDialog(this) == true) await LoadFiles(logPath, dialog.FileNames);
+        if (dialog.ShowDialog(this) == true) await LoadFiles(logPath, dialog.FileNames, true);
     }
-    public Task OpenPaths(string? log, string? dbc) => LoadFiles(log ?? logPath, dbc == null ? dbcPaths : [dbc]);
-    private async Task LoadFiles(string? newLogPath, string[] newDbcPaths)
+    public Task OpenPaths(string? log, string? dbc) => LoadFiles(log ?? logPath, dbc == null ? dbcPaths : [dbc], log == null);
+    private async Task LoadFiles(string? newLogPath, string[] newDbcPaths, bool keepLog = false)
     {
         if (loading != null) return;
         using var cts = new CancellationTokenSource(); loading = cts;
         StopPlayback(); SetBusy(true); StatusLabel.Text = "正在读取文件…";
+        LogData? pending = null;
         try
         {
             var existing = recording;
-            bool reuseLog = newLogPath != null && newLogPath == logPath && existing != null;
-            var progress = new Progress<double>(p => LoadProgress.Value = Math.Clamp(p * .8, 0, .8));
+            bool reuseLog = keepLog && newLogPath != null && newLogPath == logPath && existing != null;
+            double weight = reuseLog ? 0 : newDbcPaths.Length == 0 ? 1 : .7;
+            void Report(string stage, double value)
+            {
+                if (loading != cts) return;
+                LoadProgress.Value = Math.Clamp(value, 0, 1);
+                StatusLabel.Text = $"{stage}  {LoadProgress.Value:P0} · {Path.GetFileName(newLogPath)}";
+            }
+            var progress = new Progress<double>(p => Report("读取报文并建立索引", p * weight));
+            var decoding = new Progress<double>(p => Report("建立 DBC 信号索引", weight + p * (1 - weight)));
             var result = await Task.Run(() =>
             {
                 var db = DbcDatabase.LoadMany(newDbcPaths); cts.Token.ThrowIfCancellationRequested();
                 if (newLogPath == null) return (Recording: (Recording?)null, Database: db);
-                var log = reuseLog ? existing!.Log : LogReader.Load(newLogPath, progress, cts.Token);
+                var log = reuseLog ? existing!.Log : pending = LogReader.Load(newLogPath, progress, cts.Token);
                 cts.Token.ThrowIfCancellationRequested();
-                return (Recording: (Recording?)new Recording(log, db, cts.Token), Database: db);
+                return (Recording: (Recording?)new Recording(log, db, cts.Token, decoding), Database: db);
             }, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             recording = result.Recording; logPath = newLogPath; dbcPaths = newDbcPaths;
+            pending = null;
+            if (existing?.Log != recording?.Log) ReleaseLog(existing?.Log);
             Rebuild(); RebuildMessageFilters(result.Database); RefreshSignalFilter();
             FileLabel.Text = (logPath == null ? "未打开日志" : Path.GetFileName(logPath)) + "   /   " + (dbcPaths.Length == 0 ? "未加载 DBC · 显示原始报文" : string.Join(", ", dbcPaths.Select(Path.GetFileName)));
             FileLabel.ToolTip = (logPath ?? "") + "\n" + string.Join("\n", dbcPaths);
             if (recording == null) StatusLabel.Text = $"● DBC 已加载 · {result.Database.Messages.Count} 个报文定义 · 请打开 ASC / BLF";
             else
             {
-                StatusLabel.Text = $"● {recording.Log.Frames.Count:N0} 帧 · {recording.MessageFrames.Count} 个报文 · {signals.Count} 个信号 · {recording.Log.End - recording.Log.Start:F3} s · 跳过非 CAN 事件 {recording.Log.SkippedObjects:N0}";
+                var log = recording.Log;
+                string duration = log.End - log.Start >= 3600 ? TimeNavigation.FormatElapsed(log.End - log.Start) : $"{log.End - log.Start:F3} s";
+                StatusLabel.Text = $"● {log.Frames.Count:N0} 帧 · {recording.MessageFrames.Count} 个报文 · {signals.Count} 个信号 · 时长 {duration} · 跳过其他对象 {log.SkippedObjects:N0}";
+                FileLabel.ToolTip += $"\n{log.Start:F6} — {log.End:F6} s · {log.Frames.Count:N0} 帧";
+                if (log.IndexBytes > 0) FileLabel.ToolTip += $"\n临时索引 {log.IndexBytes / 1048576.0:N1} MiB · 关闭日志后释放";
                 var warnings = recording.Log.Warnings.Concat(result.Database.Warnings).ToArray();
                 StatusLabel.ToolTip = warnings.Length == 0 ? StatusLabel.Text : string.Join("\n", warnings);
                 if (warnings.Length > 0) MessageBox.Show(this, string.Join("\n", warnings.Take(12)), "读取提示", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -126,8 +150,13 @@ public partial class MainWindow : Window
             }
         }
         catch (OperationCanceledException) { StatusLabel.Text = "已取消读取，保留原有数据。"; }
+        catch (IOException ex) when ((ex.HResult & 0xffff) is 39 or 112)
+        {
+            StatusLabel.Text = "临时磁盘空间不足，保留原有数据。";
+            MessageBox.Show(this, $"无法完成日志索引，请释放临时目录所在磁盘的空间后重试。\n{Path.GetTempPath()}", "无法打开文件", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
         catch (Exception ex) { StatusLabel.Text = "读取失败，保留原有数据。"; MessageBox.Show(this, ex.Message, "无法打开文件", MessageBoxButton.OK, MessageBoxImage.Error); }
-        finally { loading = null; SetBusy(false); }
+        finally { pending?.Dispose(); loading = null; SetBusy(false); }
     }
     private void SetBusy(bool busy)
     {
@@ -154,6 +183,7 @@ public partial class MainWindow : Window
             Chart.RecordStart = 0; Chart.RecordEnd = Math.Max(recording.Log.End, 1e-6);
             updating = true; Timeline.Minimum = recording.Log.Start; Timeline.Maximum = Math.Max(recording.Log.End, recording.Log.Start + .000001); Timeline.Value = recording.Log.Start; updating = false;
             StartLabel.Text = $"{recording.Log.Start:F6} s"; EndLabel.Text = $"{recording.Log.End:F6} s";
+            EndLabel.ToolTip = $"结束时间 {TimeNavigation.FormatElapsed(recording.Log.End)} · 点击定位最后一帧";
         }
         else navigation = null;
         Chart.Signals = signals.ToList(); RefreshSignalFilter(); ScrollToFirstFilteredSignal(); Fit(); SetCursor(recording?.Log.Start ?? 0);
@@ -209,8 +239,14 @@ public partial class MainWindow : Window
     private void CursorInput_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => CommitCursor();
     private void CommitCursor()
     {
-        if (double.TryParse(CursorInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double time) && double.IsFinite(time)) { StopPlayback(); SetCursor(time, true); }
+        if (TimeNavigation.TryParseTime(CursorInput.Text, out double time)) { StopPlayback(); SetCursor(time, true); }
         else CursorInput.Text = Chart.CursorTime.ToString("F6", CultureInfo.InvariantCulture);
+    }
+    private void GoToEndpoint(object sender, MouseButtonEventArgs e)
+    {
+        if (recording == null) return;
+        StopPlayback();
+        SetCursor(sender == EndLabel ? recording.Log.End : recording.Log.Start, true);
     }
     private void Play_Click(object sender, RoutedEventArgs e)
     {
@@ -286,9 +322,10 @@ public partial class MainWindow : Window
         if (chosen.Length == 0) { MessageBox.Show(this, "请先在信号栏勾选需要导出的信号。", "导出 CSV"); return; }
         var dialog = new SaveFileDialog { Filter = "CSV (*.csv)|*.csv", FileName = "signals.csv" };
         if (dialog.ShowDialog(this) != true) return;
+        Task? export = null;
         try
         {
-            await Task.Run(() =>
+            export = Task.Run(() =>
             {
                 using var writer = new StreamWriter(dialog.FileName, false, new UTF8Encoding(true));
                 writer.WriteLine("Time_s,Channel,Message,Signal,Value,Unit");
@@ -296,9 +333,12 @@ public partial class MainWindow : Window
                 foreach (var item in chosen)
                     foreach (var sample in item.Series.Samples) writer.WriteLine($"{sample.Time.ToString("G17", CultureInfo.InvariantCulture)},{item.Series.Channel},{Escape(item.Series.Message)},{Escape(item.Name)},{sample.Value.ToString("G17", CultureInfo.InvariantCulture)},{Escape(item.Series.Unit)}");
             });
+            exports.Add(export);
+            await export;
             StatusLabel.Text = $"已导出 {chosen.Length} 个信号（全部时间点）：{dialog.FileName}";
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "导出失败", MessageBoxButton.OK, MessageBoxImage.Error); }
+        finally { if (export != null) exports.Remove(export); }
     }
     private void ExportImage_Click(object sender, RoutedEventArgs e)
     {

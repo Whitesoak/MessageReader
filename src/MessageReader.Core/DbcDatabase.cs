@@ -130,7 +130,7 @@ public sealed partial class DbcDatabase
             var selector = msg.Signals.Find(x => x.Name == s.MuxSignal);
             if (selector == null || !Active(selector, visiting) || !raw.TryGetValue(selector.Name, out ulong mux)) return false;
             long value = unchecked((long)mux);
-            return s.MuxRanges.Count > 0 ? s.MuxRanges.Any(r => value >= r.Min && value <= r.Max) : value == s.MuxValue;
+            return s.AcceptsMux(value);
         }
         foreach (var s in msg.Signals)
             if (Active(s, [])) output.Add(new DecodedValue(s, raw[s.Name], s.Physical(raw[s.Name])));

@@ -137,6 +137,6 @@ public partial class MainWindow
     {
         string? log = files.FirstOrDefault(p => Path.GetExtension(p).ToLowerInvariant() is ".asc" or ".blf");
         string[] dbcs = files.Where(p => Path.GetExtension(p).Equals(".dbc", StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (log != null || dbcs.Length > 0) await LoadFiles(log ?? logPath, dbcs.Length > 0 ? dbcs : dbcPaths);
+        if (log != null || dbcs.Length > 0) await LoadFiles(log ?? logPath, dbcs.Length > 0 ? dbcs : dbcPaths, log == null);
     }
 }
