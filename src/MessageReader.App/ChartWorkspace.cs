@@ -183,6 +183,7 @@ public sealed class ChartWorkspace : Grid, IDisposable
             var content = new StackPanel();
             var scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             Children.Add(scroll);
+            var layers = new List<(string Key, Border Frame)>();
             int index = 0;
             foreach (var item in rendered)
             {
@@ -196,12 +197,9 @@ public sealed class ChartWorkspace : Grid, IDisposable
                 if (layout == ChartLayout.Stacked)
                 {
                     var border = new Border { Child = panel, CornerRadius = new CornerRadius(7), BorderBrush = new SolidColorBrush(Color.FromRgb(50, 56, 69)), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 3, 3), Height = layerHeights.GetValueOrDefault(item.Series.Key, 205), MinHeight = 140 };
+                    layers.Add((item.Series.Key, border));
                     content.Children.Add(border);
-                    var resize = new Thumb { Height = 7, Cursor = Cursors.SizeNS, Background = Brushes.Transparent, ToolTip = "拖动调整此信号图层高度" };
-                    var grip = new FrameworkElementFactory(typeof(Border)); grip.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(38, 47, 60))); grip.SetValue(Border.CornerRadiusProperty, new CornerRadius(3));
-                    resize.Template = new ControlTemplate(typeof(Thumb)) { VisualTree = grip };
-                    resize.DragDelta += (_, e) => { border.Height = Math.Max(140, border.Height + e.VerticalChange); layerHeights[item.Series.Key] = border.Height; };
-                    content.Children.Add(resize);
+                    content.Children.Add(CreateLayerGrip(scroll, layers, layers.Count - 1));
                 }
                 else
                 {
@@ -225,6 +223,57 @@ public sealed class ChartWorkspace : Grid, IDisposable
                 content.Children.Insert(0, new TextBlock { Text = "每个勾选信号已打开独立小窗；任一小窗的 X 轴变化会同步。\n关闭小窗即取消该信号；点击下方按钮可找回小窗。", Foreground = Brushes.LightSteelBlue, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14) });
         }
         finally { rebuilding = false; }
+    }
+    private Thumb CreateLayerGrip(ScrollViewer scroll, List<(string Key, Border Frame)> layers, int index)
+    {
+        var grip = new Thumb
+        {
+            Height = 9, Cursor = Cursors.SizeNS,
+            ToolTip = "拖动调整上方图层高度 · Ctrl 联动所有图层 · Ctrl+Shift 先等高再联动",
+            Style = (Style)FindResource("LayerGrip")
+        };
+        double[] initial = [];
+        double initialY = 0, initialScroll = 0;
+        bool linked = false, equal = false;
+
+        void Apply(double delta, bool restore = false)
+        {
+            double offset = initialScroll;
+            for (int i = linked ? 0 : index; i < (linked ? layers.Count : index + 1); i++)
+            {
+                var (key, frame) = layers[i];
+                double basis = equal && !restore ? initial[index] : initial[i];
+                double height = Math.Max(frame.MinHeight, basis + delta);
+                frame.Height = layerHeights[key] = height;
+                if (i < index) offset += height - initial[i];
+            }
+            // Keep the top of the grabbed layer steady as earlier layers grow.
+            if (linked && index > 0) scroll.ScrollToVerticalOffset(Math.Max(0, offset));
+        }
+
+        grip.DragStarted += (_, _) =>
+        {
+            var modifiers = Keyboard.Modifiers;
+            linked = modifiers.HasFlag(ModifierKeys.Control);
+            equal = linked && modifiers.HasFlag(ModifierKeys.Shift);
+            initial = layers.Select(layer => layer.Frame.Height).ToArray();
+            initialY = grip.TranslatePoint(new Point(), scroll).Y;
+            initialScroll = scroll.VerticalOffset;
+            if (equal) Apply(0);
+        };
+        grip.DragDelta += (_, e) =>
+        {
+            if (initial.Length == 0) return;
+            // Thumb reports displacement in its own moving coordinate system.
+            // Convert back to the stationary viewport before applying it once.
+            Apply(e.VerticalChange + grip.TranslatePoint(new Point(), scroll).Y - initialY);
+        };
+        grip.DragCompleted += (_, e) =>
+        {
+            if (e.Canceled && initial.Length > 0) Apply(0, restore: true);
+            initial = [];
+        };
+        return grip;
     }
     private static Button ActivateButton(SignalItem item, Window window)
     {

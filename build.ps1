@@ -36,6 +36,7 @@ if (-not $SkipTests) {
     Write-Output $smokeText
     Copy-Item -LiteralPath $portableRoot/smoke-ui.png -Destination artifacts/MessageReader-preview.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-stacked.png -Destination artifacts/MessageReader-stacked-preview.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-layer-heights.png -Destination artifacts/MessageReader-layer-heights.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-window.png -Destination artifacts/MessageReader-window-preview.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-floating-export.png -Destination artifacts/MessageReader-multi-chart.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-measurement.png -Destination artifacts/MessageReader-measurement-preview.png -Force
