@@ -2,10 +2,30 @@ namespace MessageReader.Core;
 
 public sealed partial class SignalSeries
 {
-    private (double From, double To, double Pixels, IReadOnlyList<Sample> Points)? plot;
     private (double From, double To, double Low, double High)? range;
+    private const int Chunk = 512;
+    private (int FirstExtreme, int LastExtreme)[]? overview;
 
-    private IEnumerable<Sample> Range(double from, double to, double scale)
+    // ASC samples already live in memory. Keep just two indices per complete
+    // chunk for interactive previews and exact automatic Y bounds.
+    internal void BuildOverview(CancellationToken token)
+    {
+        if (Samples.Count < Chunk) return;
+        overview = new (int, int)[Samples.Count / Chunk];
+        for (int block = 0; block < overview.Length; block++)
+        {
+            token.ThrowIfCancellationRequested();
+            int start = block * Chunk, low = start, high = start;
+            for (int i = start + 1; i < start + Chunk; i++)
+            {
+                if (Samples[i].Value < Samples[low].Value) low = i;
+                if (Samples[i].Value > Samples[high].Value) high = i;
+            }
+            overview[block] = (Math.Min(low, high), Math.Max(low, high));
+        }
+    }
+
+    private IEnumerable<Sample> Range(double from, double to, double scale, bool preview = false, CancellationToken token = default)
     {
         if (Samples.Count == 0 || Samples[^1].Time < from || Samples[0].Time > to) yield break;
         int begin = Math.Max(0, IndexAt(from)), end = IndexAt(to);
@@ -13,11 +33,26 @@ public sealed partial class SignalSeries
         if (Samples[begin].Time == from) begin = IndexAt(Math.BitDecrement(from)) + 1;
         if (Samples is IndexedSamples indexed)
         {
-            foreach (var point in indexed.Range(begin, end, from, scale)) yield return point;
+            foreach (var point in indexed.Range(begin, end, from, scale, preview, token)) yield return point;
         }
         else
         {
-            for (int i = begin; i <= end; i++) yield return Samples[i];
+            for (int i = begin; i <= end; i++)
+            {
+                if (i % Chunk == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (overview != null && end - i >= Chunk - 1 && (preview || scale == 0))
+                    {
+                        var pair = overview[i / Chunk];
+                        yield return Samples[i];
+                        yield return Samples[pair.FirstExtreme];
+                        yield return Samples[pair.LastExtreme];
+                        i += Chunk - 1;
+                    }
+                }
+                yield return Samples[i];
+            }
         }
     }
 
@@ -30,15 +65,18 @@ public sealed partial class SignalSeries
             low = Math.Min(low, sample.Value);
             high = Math.Max(high, sample.Value);
         }
-        if (Samples is IndexedSamples) range = (from, to, low, high);
+        if (Samples is IndexedSamples || overview != null) range = (from, to, low, high);
         return (low, high);
     }
 
-    // Preserve the first and last sample and both extrema per physical column.
-    // Only the rendered envelope is cached. CSV still enumerates every sample.
-    public IReadOnlyList<Sample> Plot(double from, double to, double pixels)
+    public bool NeedsPreview(double from, double to) =>
+        (Samples is IndexedSamples || overview != null) && Samples.Count > 65536 && IndexAt(to) - IndexAt(from) > 65536;
+
+    // The final envelope retains both extrema per physical column. During
+    // interaction, the preview only decodes the two partial boundary blocks.
+    public IReadOnlyList<Sample> Plot(double from, double to, double pixels, bool preview = false, CancellationToken token = default)
     {
-        if (plot is { } hit && hit.From == from && hit.To == to && hit.Pixels == pixels) return hit.Points;
+        token.ThrowIfCancellationRequested();
         if (to <= from || pixels <= 0) return Array.Empty<Sample>();
         double scale = pixels / (to - from);
         List<Sample> points = [];
@@ -53,7 +91,7 @@ public sealed partial class SignalSeries
             if (max > 0 && max < count - 1 && max != min) points.Add(high);
             points.Add(last);
         }
-        foreach (var point in Range(from, to, scale))
+        foreach (var point in Range(from, to, scale, preview, token))
         {
             double current = Math.Floor((point.Time - from) * scale);
             if (current != column)
@@ -70,7 +108,6 @@ public sealed partial class SignalSeries
             count++;
         }
         EndColumn();
-        if (Samples is IndexedSamples) plot = (from, to, pixels, points);
         return points;
     }
 }

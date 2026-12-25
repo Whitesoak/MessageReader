@@ -51,13 +51,22 @@ public sealed partial class SignalChart
         {
             double fraction = Math.Clamp((point.X - plot.Left) / plot.Width, 0, 1);
             double pivot = bounds.XMin + fraction * (bounds.XMax - bounds.XMin);
+            if (ShowCursor && CursorTime >= bounds.XMin && CursorTime <= bounds.XMax)
+            {
+                pivot = CursorTime;
+                fraction = (pivot - bounds.XMin) / (bounds.XMax - bounds.XMin);
+            }
             double span = Math.Max(TimeAxis.MinimumStepSeconds, (bounds.XMax - bounds.XMin) * factor);
-            if (span > RecordEnd - RecordStart + 1e-12) return;
-            if (span >= RecordEnd - RecordStart) { RequestView(bounds with { XMin = RecordStart, XMax = RecordEnd }, false); return; }
-            Emit(bounds with { XMin = pivot - fraction * span, XMax = pivot + (1 - fraction) * span }, false);
+            if (span >= (RecordEnd - RecordStart) * (1 - 1e-12))
+            {
+                if (bounds.XMin != RecordStart || bounds.XMax != RecordEnd)
+                    RequestView(bounds with { XMin = RecordStart, XMax = RecordEnd }, ChartChange.TimeZoom);
+                return;
+            }
+            Emit(bounds with { XMin = pivot - fraction * span, XMax = pivot + (1 - fraction) * span }, false, zoom: true);
         }
     }
-    private void Emit(ChartBounds next, bool y)
+    private void Emit(ChartBounds next, bool y, bool zoom = false)
     {
         double low = y ? next.YMin : next.XMin, high = y ? next.YMax : next.XMax;
         if (!double.IsFinite(low) || !double.IsFinite(high) || !double.IsFinite(high - low) || high - low <= 1e-12) return;
@@ -72,7 +81,7 @@ public sealed partial class SignalChart
                 next = next with { XMin = low, XMax = low + span };
             }
         }
-        RequestView(next, y);
+        RequestView(next, y ? ChartChange.ValueAxis : zoom ? ChartChange.TimeZoom : ChartChange.TimePan);
     }
     private double CursorAt(Point point) => Math.Clamp(TimeAt(point.X), RecordStart, Math.Max(RecordStart, RecordEnd));
     internal bool MoveCursorByPixel(int direction)
@@ -182,7 +191,7 @@ public sealed partial class SignalChart
             double left = TimeAt(box.Left), right = TimeAt(box.Right);
             var range = new ChartBounds(left, right, ValueAt(box.Bottom), ValueAt(box.Top));
             Emit(range, true);
-            if (right - left >= TimeAxis.MinimumStepSeconds) Emit(range, false);
+            if (right - left >= TimeAxis.MinimumStepSeconds) Emit(range, false, zoom: true);
         }
         if (zoomRect != null) { zoomRect = null; InvalidateVisual(); }
         if (pressed != null && releasePoint is Point point && !moved)

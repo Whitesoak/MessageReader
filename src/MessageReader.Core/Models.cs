@@ -7,7 +7,7 @@ public sealed record CanFrame(double Time, int Channel, uint Id, bool Extended, 
 {
     public string Key => $"{Channel}:{Id:X}:{Extended}";
     public string IdText => $"0x{Id:X}{(Extended ? "x" : "")}";
-    public string DataText => Convert.ToHexString(Data.AsSpan()).Chunk(2).Select(c => new string(c)).Aggregate("", (a, b) => a.Length == 0 ? b : a + " " + b);
+    public string DataText => BitConverter.ToString(Data).Replace('-', ' ');
 }
 
 public sealed class LogData : IDisposable
@@ -199,6 +199,7 @@ public sealed class Recording
             }
         }
         Series.AddRange(series.Values.OrderBy(s => s.Channel).ThenBy(s => s.Message).ThenBy(s => s.Name));
+        foreach (var signal in Series) signal.BuildOverview(token);
         MessageFrames.AddRange(groups.Values.OrderBy(g => g[0].Channel).ThenBy(g => g[0].Id));
     }
     // Predicates are evaluated once per channel, ID, direction and frame type.

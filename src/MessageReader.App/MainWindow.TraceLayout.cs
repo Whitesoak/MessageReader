@@ -17,13 +17,29 @@ public sealed class TraceDetailWidthConverter : IValueConverter
 
 public partial class MainWindow
 {
-    private IReadOnlyList<DecodedRow> DecodeRows(CanFrame? frame)
+    private readonly Dictionary<string, Brush> signalColors = [];
+    private IReadOnlyList<DecodedRow> DecodeRows(CanFrame? frame, IReadOnlyList<DecodedRow>? existing = null)
     {
         if (frame == null || recording == null) return [];
-        return recording.Database.Decode(frame).Select(value =>
+        var values = recording.Database.Decode(frame);
+        string prefix = frame.Key + ":";
+        // Keep selection, row containers and scroll offsets when just the values change.
+        // A multiplexor may switch the set of signals even with an unchanged row count.
+        if (existing != null && existing.Count == values.Count &&
+            (existing.Count == 0 || existing[0].Key.StartsWith(prefix, StringComparison.Ordinal)) &&
+            existing.Select(r => r.Name).SequenceEqual(values.Select(v => v.Signal.Name)))
         {
-            string key = frame.Key + ":" + value.Signal.Name;
-            Brush color = signals.FirstOrDefault(signal => signal.Series.Key == key)?.Color ?? Brushes.LightSteelBlue;
+            for (int i = 0; i < values.Count; i++)
+            {
+                var v = values[i];
+                existing[i].Update(v.Signal.Format(v.Value, v.Raw));
+            }
+            return existing;
+        }
+        return values.Select(value =>
+        {
+            string key = prefix + value.Signal.Name;
+            Brush color = signalColors.GetValueOrDefault(key, Brushes.LightSteelBlue);
             return new DecodedRow(key, value.Signal.Name, value.Signal.Format(value.Value, value.Raw), color);
         }).ToList();
     }
@@ -44,6 +60,7 @@ public partial class MainWindow
             row.IsExpanded = isTraceMerged && expandedTraceKeys.Contains(row.ExpansionKey);
             if (row.IsExpanded) row.Decoded = DecodeRows(row.Frame);
         }
+        UpdateDecoded();
     }
 
     private void TraceToggle_Click(object sender, RoutedEventArgs e)

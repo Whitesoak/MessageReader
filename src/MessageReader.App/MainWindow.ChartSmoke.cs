@@ -21,8 +21,19 @@ public partial class MainWindow
         Rect plot = chart.PlotArea;
         var xAxis = new Point(plot.Left + plot.Width * .7, plot.Bottom + 12);
         var yAxis = new Point(plot.Left - 25, plot.Top + plot.Height * .5);
+        SetCursor(12);
+        void CheckAnchor()
+        {
+            var range = Chart.GetBounds();
+            Check(Chart.CursorTime == 12 && Timeline.Value == 12 && Near((12 - range.XMin) / (range.XMax - range.XMin), .2),
+                "Zoom moved off-center Y1 or the Trace time.");
+        }
+        chart.WheelAt(xAxis, 120, ModifierKeys.None); CheckAnchor();
+        chart.WheelAt(xAxis, -120, ModifierKeys.None); CheckAnchor();
+        Chart.Zoom(.8); CheckAnchor(); Chart.Zoom(1.25); CheckAnchor();
+        SetCursor(25);
         Check(chart.WheelAt(xAxis, 120, ModifierKeys.None), "X ruler wheel not handled.");
-        Check(Near(Chart.GetBounds().XMin, 11.4) && Near(Chart.GetBounds().XMax, 19.4), "X ruler wheel should zoom around the pointer without Ctrl.");
+        Check(Near(Chart.GetBounds().XMin, 11.4) && Near(Chart.GetBounds().XMax, 19.4) && Chart.CursorTime == 25, "Offscreen Y1 must keep its time while zoom follows the pointer.");
         Check(Near(Chart.GetBounds().YMin, -50) && Near(Chart.GetBounds().YMax, 100), "X wheel changed Y.");
         chart.WheelAt(yAxis, 120, ModifierKeys.None);
         Check(Near(Chart.GetBounds().YMin, -35) && Near(Chart.GetBounds().YMax, 85), "Y ruler wheel should zoom only Y without Ctrl.");
@@ -83,11 +94,11 @@ public partial class MainWindow
             && Near(Chart.GetBounds().YMax - Chart.GetBounds().YMin, (before.YMax - before.YMin) * .8), "Zoom-in icon did not scale both axes.");
         ZoomOutButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Check(Near(Chart.GetBounds().XMin, before.XMin) && Near(Chart.GetBounds().XMax, before.XMax)
-            && Near(Chart.GetBounds().YMin, before.YMin) && Near(Chart.GetBounds().YMax, before.YMax), "Zoom-out icon did not restore both axes around the view center.");
+            && Near(Chart.GetBounds().YMin, before.YMin) && Near(Chart.GetBounds().YMax, before.YMax), "Zoom-out icon did not restore both axes.");
         for (int i = 0; i < 80; i++) chart.Zoom(.8, false);
         Check(Near(Chart.GetBounds().XMax - Chart.GetBounds().XMin, TimeAxis.MinimumStepSeconds), "Time zoom went below the 0.1 ms minimum span.");
 
-        OnChartViewChanged(new ChartBounds(25.12, 25.18, -50, 100), false); await Render();
+        OnChartViewChanged(new ChartBounds(25.12, 25.18, -50, 100), ChartChange.TimePan); await Render();
         Check(chart.CurrentTimeAxis.Unit == "ms" && chart.CurrentTimeAxis.OriginSeconds == 25, "WPF chart did not switch to millisecond axis.");
         SetCursor(25.14); ToggleY2_Click(this, new RoutedEventArgs()); await Render();
         Check(Chart.SecondaryCursorTime.HasValue && MeasurementLabel.Text.Contains("Δt"), "Y2 button / delta label missing.");
@@ -103,12 +114,12 @@ public partial class MainWindow
         Check(Near(Chart.CursorTime, 25.145) && Near(Timeline.Value, 25.145), "Dragging Y1 did not update Trace.");
         Check(MeasurementLabel.Text.Contains("25 ms"), "Delta did not update after Y1 drag.");
         await Render(); SaveScreenshot(Path.Combine(AppContext.BaseDirectory, "smoke-measurement.png"));
-        OnChartViewChanged(new ChartBounds(25.145, 25.1456, -50, 100), false);
+        OnChartViewChanged(new ChartBounds(25.145, 25.1456, -50, 100), ChartChange.TimePan);
         SetCursor(25.1451); Chart.SecondaryCursorTime = 25.1454; await Render();
         Check(chart.CurrentTimeAxis.Unit == "ms" && Near(chart.CurrentTimeAxis.StepSeconds, .0001), "Minimum 0.1 ms ticks were not rendered.");
         Check(MeasurementLabel.Text.Contains("0.3 ms"), "Fine cursor measurement is not 0.1 ms readable.");
         SaveScreenshot(Path.Combine(AppContext.BaseDirectory, "smoke-fine-time.png"));
-        OnChartViewChanged(new ChartBounds(25.12, 25.18, -50, 100), false); SetCursor(25.145); Chart.SecondaryCursorTime = 25.17; await Render();
+        OnChartViewChanged(new ChartBounds(25.12, 25.18, -50, 100), ChartChange.TimePan); SetCursor(25.145); Chart.SecondaryCursorTime = 25.17; await Render();
 
         foreach (int mode in new[] { 1, 2 })
         {
@@ -162,7 +173,7 @@ public partial class MainWindow
         chart.BeginDrag(new Point(chart.PlotArea.Left + chart.PlotArea.Width / 2, chart.PlotArea.Bottom + 12));
         chart.ContinueDrag(new Point(chart.PlotArea.Left + chart.PlotArea.Width * .8, chart.PlotArea.Bottom + 12), ModifierKeys.None); chart.EndDrag();
         Check(chart.GetBounds() == full, "Panning moved the full recording range outside its endpoints.");
-        OnChartViewChanged(new ChartBounds(10, 20, full.YMin, full.YMax), false);
+        OnChartViewChanged(new ChartBounds(10, 20, full.YMin, full.YMax), ChartChange.TimePan);
         SetCursor(15); await Render();
         double pixel = (chart.GetBounds().XMax - chart.GetBounds().XMin) / (chart.PlotArea.Width * System.Windows.Media.VisualTreeHelper.GetDpi(chart).DpiScaleX);
         Check(chart.MoveCursorByPixel(1) && Near(Chart.CursorTime, 15 + pixel), "Right arrow step is not one physical pixel.");

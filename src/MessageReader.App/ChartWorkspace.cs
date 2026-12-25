@@ -13,6 +13,19 @@ public enum ChartLayout { Overlay, Stacked, Floating }
 public sealed class ChartWorkspace : Grid, IDisposable
 {
     private readonly SignalChart overlay = new();
+    private readonly HashSet<Task> pendingReads = [];
+    internal Task StopPlotReads()
+    {
+        overlay.ClearPlots();
+        foreach (var chart in individual.Values) chart.ClearPlots();
+        return Task.WhenAll(pendingReads);
+    }
+    private async void TrackRead(Task read)
+    {
+        pendingReads.Add(read);
+        try { await read; }
+        finally { pendingReads.Remove(read); }
+    }
     private readonly Dictionary<string, SignalChart> individual = [];
     private readonly Dictionary<string, Window> windows = [];
     private readonly Dictionary<string, (double? Low, double? High)> yRanges = [];
@@ -61,7 +74,7 @@ public sealed class ChartWorkspace : Grid, IDisposable
     public double? YMin { get => overlay.YMin; set => overlay.YMin = value; }
     public double? YMax { get => overlay.YMax; set => overlay.YMax = value; }
     public event Action<double>? CursorChanged;
-    public event Action<ChartBounds, bool>? ViewChanged;
+    internal event Action<ChartBounds, ChartChange>? ViewChanged;
     public event Action? FitRequested;
     public event Action? MeasurementChanged;
     internal SignalChart OverlayChart => overlay;
@@ -86,7 +99,7 @@ public sealed class ChartWorkspace : Grid, IDisposable
     public void Zoom(double factor)
     {
         if (!double.IsFinite(factor) || factor <= 0) return;
-        if (factor > 1 && (GetBounds().XMax - GetBounds().XMin) * factor > end - start + 1e-12) return;
+        if (factor > 1 && (xMin ?? start) <= start && (xMax ?? end) >= end) return;
         // Freeze and scale each visible Y range before changing the shared time view.
         var targets = layout == ChartLayout.Overlay || individual.Count == 0 ? new[] { overlay } : individual.Values.ToArray();
         foreach (var chart in targets) { Sync(chart); chart.Zoom(factor, true); }
@@ -113,13 +126,14 @@ public sealed class ChartWorkspace : Grid, IDisposable
     }
     private void Wire(SignalChart chart, SignalItem? item)
     {
+        chart.TrackRead = TrackRead;
         chart.CursorChanged += time => CursorChanged?.Invoke(time);
         chart.SecondaryCursorChanged += time => SecondaryCursorTime = Math.Clamp(time, start, end);
         chart.FitRequested += () => FitRequested?.Invoke();
-        chart.ViewChanged += (bounds, y) =>
+        chart.ViewChanged += (bounds, change) =>
         {
-            if (y && item != null) SetSignalY(item.Series.Key, bounds.YMin, bounds.YMax);
-            else ViewChanged?.Invoke(bounds, y);
+            if (change == ChartChange.ValueAxis && item != null) SetSignalY(item.Series.Key, bounds.YMin, bounds.YMax);
+            else ViewChanged?.Invoke(bounds, change);
         };
     }
     public void SetSignalY(string key, double? low, double? high)
@@ -141,6 +155,7 @@ public sealed class ChartWorkspace : Grid, IDisposable
     private void Rebuild()
     {
         if (disposed || rebuilding) return;
+        overlay.ClearPlots();
         rebuilding = true;
         try
         {
@@ -245,7 +260,16 @@ public sealed class ChartWorkspace : Grid, IDisposable
     }
     public FrameworkElement CreateExportVisual()
     {
-        if (layout == ChartLayout.Overlay) return this;
+        if (layout == ChartLayout.Overlay)
+        {
+            var chart = new SignalChart { Width = Math.Max(1, ActualWidth), Height = Math.Max(1, ActualHeight),
+                Signals = rendered, YMin = YMin, YMax = YMax };
+            Sync(chart);
+            chart.Measure(new Size(chart.Width, chart.Height));
+            chart.Arrange(new Rect(chart.DesiredSize));
+            chart.UpdateLayout();
+            return chart;
+        }
         var panel = new StackPanel { Width = 1000, Background = Background };
         foreach (var item in rendered)
         {
@@ -258,6 +282,7 @@ public sealed class ChartWorkspace : Grid, IDisposable
     public void Dispose()
     {
         disposed = true;
+        _ = StopPlotReads();
         foreach (var window in windows.Values.ToArray()) window.Close();
         windows.Clear(); individual.Clear();
     }

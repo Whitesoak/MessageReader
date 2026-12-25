@@ -12,6 +12,26 @@ internal static class LongLogTests
         }
         var reference = new Recording(asc, db);
         var paged = new Recording(blf, db);
+        static void CheckPreview(SignalSeries series, double begin, double end, int width)
+        {
+            var preview = series.Plot(begin, end, width, preview: true);
+            var exact = series.Plot(begin, end, width);
+            Check(preview[0] == exact[0] && preview[^1] == exact[^1], "Preview lost boundary samples");
+            Check(preview.Min(p => p.Value) == exact.Min(p => p.Value) && preview.Max(p => p.Value) == exact.Max(p => p.Value), "Preview lost extrema");
+            Check(series.ValueRange(begin, end) == (exact.Min(p => p.Value), exact.Max(p => p.Value)), "Automatic Y differs from exact data");
+            Check(preview.SequenceEqual(preview.OrderBy(p => p.Time)), "Preview samples reordered");
+            try
+            {
+                series.Plot(begin, end, width, token: new CancellationToken(true));
+                throw new InvalidOperationException("Plot ignored cancellation");
+            }
+            catch (OperationCanceledException) { }
+        }
+        foreach (var s in reference.Series)
+        {
+            CheckPreview(s, 0, 60, 600);
+            CheckPreview(s, 1.23, 55, 75);
+        }
         Check(paged.Series.Count == reference.Series.Count, "BLF signal count");
         foreach (var s in paged.Series)
         {
@@ -67,6 +87,7 @@ internal static class LongLogTests
             var plain = new SignalSeries { Samples = all, Name = "", Message = "", Unit = "", Key = "", Channel = 1 };
             foreach (var (begin,end,width) in new[] { (0d,300d,2), (2.55,233.7,512), (191.0,193.0,1000) })
             {
+                CheckPreview(voltage, begin, end, width);
                 Check(plain.ValueRange(begin,end) == voltage.ValueRange(begin,end), "Overview extrema");
                 Check(plain.Plot(begin,end,width).SequenceEqual(voltage.Plot(begin,end,width)), "Exact pixel envelope across blocks");
             }

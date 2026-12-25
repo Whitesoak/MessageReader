@@ -105,7 +105,7 @@ public partial class MainWindow
             double dx = (range.XMax - range.XMin) * .05, dy = (range.YMax - range.YMin) * .05;
             // Lock the viewport before shifting a curve so that auto-fit cannot cancel the shift.
             if (direction is "Up" or "Down" or "Left" or "Right")
-                Chart.ChartFor(item).RequestView(range, true);
+                Chart.ChartFor(item).RequestView(range, ChartChange.ValueAxis);
             switch (direction)
             {
                 case "Down": item.OffsetY -= dy; break;
@@ -130,7 +130,7 @@ public partial class MainWindow
             {
                 var bounds = chart.GetBounds();
                 double delta = (bounds.YMax - bounds.YMin) * (action == "Up" ? .1 : -.1);
-                chart.RequestView(bounds with { YMin = bounds.YMin + delta, YMax = bounds.YMax + delta }, true);
+                chart.RequestView(bounds with { YMin = bounds.YMin + delta, YMax = bounds.YMax + delta }, ChartChange.ValueAxis);
             }
             return;
         }
@@ -182,7 +182,7 @@ public partial class MainWindow
         if (Chart.Layout == ChartLayout.Overlay)
         {
             var fit = new SignalChart { Signals = marked, RecordStart = Chart.RecordStart, RecordEnd = Chart.RecordEnd, XMin = Chart.XMin, XMax = Chart.XMax };
-            OnChartViewChanged(fit.GetBounds(), true);
+            OnChartViewChanged(fit.GetBounds(), ChartChange.ValueAxis);
         }
         else foreach (var item in marked) Chart.SetSignalY(item.Series.Key, null, null);
     }

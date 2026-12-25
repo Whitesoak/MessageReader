@@ -19,17 +19,34 @@ public sealed class SignalItem : INotifyPropertyChanged
     public string ReadAt(double time) => CursorReadout.At(Series, time - OffsetX);
     private bool showReadout = true;
     public bool ShowReadout { get => showReadout; set { if (showReadout == value) return; showReadout = value; Notify(); } }
-    private string difference = "—";
-    public string Difference { get => difference; set { if (difference == value) return; difference = value; Notify(); } }
+    // Virtualized list entries decode only when a binding or a reader asks for a value.
+    private double primary;
+    private double? secondary;
+    private string? current, secondaryCurrent, difference;
+    public string Current => current ??= CursorReadout.At(Series, primary);
+    public string SecondaryCurrent => secondaryCurrent ??= secondary.HasValue ? CursorReadout.At(Series, secondary.Value) : "—";
+    public string Difference => difference ??= secondary.HasValue ? CursorReadout.Delta(Series, primary, secondary.Value) : "—";
+    public bool HasSecondaryCursor => secondary.HasValue;
+    internal void SetMeasurement(double first, double? second)
+    {
+        first -= offsetX;
+        second -= offsetX;
+        bool moved = primary != first, movedSecond = secondary != second;
+        if (!moved && !movedSecond) return;
+        bool toggled = secondary.HasValue != second.HasValue;
+        primary = first;
+        secondary = second;
+        if (moved) current = null;
+        if (movedSecond) secondaryCurrent = null;
+        difference = null;
+        if (moved) Notify(nameof(Current));
+        if (movedSecond) Notify(nameof(SecondaryCurrent));
+        if (toggled || second.HasValue) Notify(nameof(Difference));
+        if (toggled) Notify(nameof(HasSecondaryCursor));
+    }
     private bool selected;
     public bool Selected { get => selected; set { if (selected == value) return; selected = value; Notify(); SelectionChanged?.Invoke(); } }
     public bool IncludedByFilter { get; set; } = true;
-    private string current = "—";
-    public string Current { get => current; set { if (current == value) return; current = value; Notify(); } }
-    private string secondaryCurrent = "—";
-    public string SecondaryCurrent { get => secondaryCurrent; set { if (secondaryCurrent == value) return; secondaryCurrent = value; Notify(); } }
-    private bool hasSecondaryCursor;
-    public bool HasSecondaryCursor { get => hasSecondaryCursor; set { if (hasSecondaryCursor == value) return; hasSecondaryCursor = value; Notify(); } }
     public event Action? SelectionChanged;
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Notify([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

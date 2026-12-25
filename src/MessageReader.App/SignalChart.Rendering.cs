@@ -80,6 +80,7 @@ public sealed partial class SignalChart
         if (SecondaryCursorTime is double y2) DrawTimeCursor(dc, y2, Orange, "Y2", selected, true);
         if (zoomRect is Rect zoom) dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(42, 88, 166, 255)), new Pen(Blue, 1), zoom);
         dc.Pop();
+        if (PreviewVisible) Text(dc, "峰谷预览", 9, ActualHeight - 15, Muted, 10);
         if (selected.Count == 0) Text(dc, Signals.Any(s => !s.IncludedByFilter) ? "无匹配的已勾选信号，请调整过滤条件" : "在左侧勾选信号，开始查看曲线", plot.Left + Math.Max(10, (plot.Width - 280) / 2), plot.Top + plot.Height / 2 - 7, Muted, 13);
 
         string Outside(double time) => time < bounds.XMin ? " ◀" : time > bounds.XMax ? " ▶" : "";

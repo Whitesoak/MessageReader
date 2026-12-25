@@ -1,6 +1,5 @@
 using MessageReader.Core;
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,6 +15,7 @@ public partial class MainWindow
     private readonly HashSet<int> hiddenChannels = [];
     private IReadOnlyList<CanFrame>? chronologicalFrames;
     private List<IReadOnlyList<CanFrame>>? presetGroups;
+    private readonly List<(IReadOnlyList<CanFrame> Group, CanFrame Identity, TraceRow Row)> fixedRows = [];
     private int? requestedIndex;
     private int tracePage = -1;
     private double? clearedThrough;
@@ -25,6 +25,9 @@ public partial class MainWindow
 
     private void ResetTraceSource()
     {
+        fixedRows.Clear();
+        detailWidths.Clear();
+        defaultDetailWidth = null;
         presetGroups = null;
         chronologicalFrames = null;
         clearedThrough = null;
@@ -162,20 +165,58 @@ public partial class MainWindow
         return presetGroups;
     }
 
-    private TraceRow CreateTraceRow(CanFrame identity, CanFrame? frame, CanFrame? previous, int index = -1)
+    private TraceRow CreateTraceRow(CanFrame identity, int index = -1)
     {
-        double? time = RelativeTime ? frame?.Time - previous?.Time : frame?.Time;
-        var visible = frame ?? identity;
-        var row = new TraceRow(identity.Key, identity.Channel, identity.IdText, recording!.Database.Find(identity)?.Name ?? "未匹配 DBC",
-            time?.ToString("F6", CultureInfo.InvariantCulture) ?? "—", frame?.Direction ?? "—",
-            visible.Remote ? "RTR" : visible.Fd ? "CAN FD" : "CAN",
-            frame?.Data.Length.ToString(CultureInfo.InvariantCulture) ?? "—", frame?.DataText ?? "尚未出现", frame, index);
+        var row = new TraceRow(identity.Key, identity.Channel, identity.IdText,
+            recording!.Database.Find(identity)?.Name ?? "未匹配 DBC", index);
         row.IsExpanded = isTraceMerged && expandedTraceKeys.Contains(row.ExpansionKey);
-        if (row.IsExpanded) row.Decoded = DecodeRows(frame);
         return row;
     }
 
-    private void RefreshTrace()
+    private void RefreshFixedRows(bool cursorOnly)
+    {
+        // Identity filters and the first block of each ID are independent of time.
+        if (!cursorOnly)
+        {
+            fixedRows.Clear();
+            foreach (var group in PresetGroups())
+            {
+                var identity = group[0];
+                if (AcceptIdentity(identity)) fixedRows.Add((group, identity, CreateTraceRow(identity)));
+            }
+        }
+        bool relative = RelativeTime;
+        int position = 0;
+        string? selected = (TraceGrid.SelectedItem as TraceRow)?.Key;
+        foreach (var (group, identity, row) in fixedRows)
+        {
+            int i = Recording.FrameIndexAt(group, Chart.CursorTime);
+            if (row.FrameIndex != i)
+            {
+                var frame = i >= 0 ? group[i] : null;
+                var previous = relative && i > 0 ? group[i - 1] : null;
+                if (previous?.Time <= clearedThrough) previous = null;
+                row.Update(identity, frame, i, relative ? frame?.Time - previous?.Time : frame?.Time);
+                if (row.IsExpanded) row.Decoded = DecodeRows(frame, row.Decoded);
+            }
+            if (clearedThrough is double cutoff && (row.Frame == null || row.Frame.Time <= cutoff)) continue;
+            // For normal cursor motion this is always the same object. Clear/restore
+            // can change membership, so reconcile only affected rows in that case.
+            if (position == traceRows.Count) traceRows.Add(row);
+            else if (traceRows[position] != row)
+            {
+                if (!cursorOnly) traceRows[position] = row;
+                else if (!traceRows.Contains(row)) traceRows.Insert(position, row);
+                else while (traceRows[position] != row) traceRows.RemoveAt(position);
+            }
+            position++;
+        }
+        while (traceRows.Count > position) traceRows.RemoveAt(traceRows.Count - 1);
+        if (!cursorOnly || TraceGrid.SelectedItem == null)
+            TraceGrid.SelectedItem = traceRows.FirstOrDefault(r => r.Key == selected) ?? traceRows.FirstOrDefault();
+    }
+
+    private void RefreshTrace(bool cursorOnly = false)
     {
         if (refreshingTrace) return;
         refreshingTrace = true;
@@ -184,20 +225,7 @@ public partial class MainWindow
             TraceModeLabel.Text = (Chronological ? "逐帧" : "固定行") + (RelativeTime ? " · 相对时间" : " · 绝对时间");
             if (recording == null) { traceRows.Clear(); PageLabel.Text = "0 / 0"; UpdateDecoded(); return; }
             if (Chronological) RefreshChronological();
-            else
-            {
-                string? selected = (TraceGrid.SelectedItem as TraceRow)?.Key;
-                traceRows.Clear();
-                foreach (var group in PresetGroups())
-                {
-                    if (!AcceptIdentity(group[0])) continue;
-                    int i = Recording.FrameIndexAt(group, Chart.CursorTime);
-                    if (clearedThrough is double cutoff && (i < 0 || group[i].Time <= cutoff)) continue;
-                    CanFrame? previous = RelativeTime && i > 0 && !(group[i - 1].Time <= clearedThrough) ? group[i - 1] : null;
-                    traceRows.Add(CreateTraceRow(group[0], i >= 0 ? group[i] : null, previous));
-                }
-                TraceGrid.SelectedItem = traceRows.FirstOrDefault(r => r.Key == selected) ?? traceRows.FirstOrDefault();
-            }
+            else RefreshFixedRows(cursorOnly);
             UpdateDecoded();
         }
         finally { refreshingTrace = false; }
@@ -225,7 +253,10 @@ public partial class MainWindow
             for (int i = page * PageSize; i < Math.Min((page + 1L) * PageSize, chronologicalFrames.Count); i++)
             {
                 var frame = chronologicalFrames[i];
-                traceRows.Add(CreateTraceRow(frame, frame, i == 0 ? null : chronologicalFrames[i - 1], i));
+                var row = CreateTraceRow(frame, i);
+                row.Update(frame, frame, i, RelativeTime ? i == 0 ? null : frame.Time - chronologicalFrames[i - 1].Time : frame.Time);
+                if (row.IsExpanded) row.Decoded = DecodeRows(frame);
+                traceRows.Add(row);
             }
             tracePage = page;
             PageLabel.Text = chronologicalFrames.Count == 0 ? "0 / 0" : $"{page + 1} / {(chronologicalFrames.Count - 1) / PageSize + 1}";

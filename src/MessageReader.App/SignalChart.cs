@@ -7,6 +7,7 @@ using MessageReader.Core;
 namespace MessageReader.App;
 
 public readonly record struct ChartBounds(double XMin, double XMax, double YMin, double YMax);
+internal enum ChartChange { TimePan, TimeZoom, ValueAxis }
 
 public sealed partial class SignalChart : FrameworkElement
 {
@@ -29,9 +30,9 @@ public sealed partial class SignalChart : FrameworkElement
     public double? YMax { get; set; }
     public event Action<double>? CursorChanged;
     public event Action<double>? SecondaryCursorChanged;
-    public event Action<ChartBounds, bool>? ViewChanged;
+    internal event Action<ChartBounds, ChartChange>? ViewChanged;
     public event Action? FitRequested;
-    internal void RequestView(ChartBounds range, bool yAxis) => ViewChanged?.Invoke(range, yAxis);
+    internal void RequestView(ChartBounds range, ChartChange change) => ViewChanged?.Invoke(range, change);
     private Rect plot;
     private ChartBounds bounds;
     private Point? pressed;
@@ -42,6 +43,7 @@ public sealed partial class SignalChart : FrameworkElement
     public SignalChart()
     {
         Focusable = true;
+        Unloaded += (_, _) => ClearPlots();
         SizeChanged += (_, _) => InvalidateVisual();
         MouseLeave += (_, _) => tip.IsOpen = false;
     }
@@ -55,6 +57,8 @@ public sealed partial class SignalChart : FrameworkElement
             if (span >= RecordEnd - RecordStart) { x0 = RecordStart; x1 = RecordEnd; }
             else { x0 = Math.Clamp(x0, RecordStart, RecordEnd - span); x1 = x0 + span; }
         }
+        if (YMin is double manualLow && YMax is double manualHigh)
+            return new(x0, x1, manualLow, manualHigh);
         double low = double.PositiveInfinity, high = double.NegativeInfinity;
         foreach (var signal in Signals.Where(s => s.Selected && s.IncludedByFilter))
         {
@@ -83,9 +87,13 @@ public sealed partial class SignalChart : FrameworkElement
     {
         var samples = signal.Series.Samples;
         double from = bounds.XMin - signal.OffsetX, to = bounds.XMax - signal.OffsetX;
-        if (samples.Count == 0 || samples[^1].Time < from || samples[0].Time > to) return;
+        if (samples.Count == 0 || samples[^1].Time < from || samples[0].Time > to)
+        {
+            if (plots.Remove(signal.Series, out var obsolete)) obsolete.Pending?.Cancel();
+            return;
+        }
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        var points = signal.Series.Plot(from, to, plot.Width * scale);
+        var points = PlotPoints(signal.Series, from, to, plot.Width * scale);
         if (points.Count == 0) return;
         Point At(int index) => Map(Math.Max(bounds.XMin, points[index].Time + signal.OffsetX), points[index].Value + signal.OffsetY);
         Point previous = At(0);

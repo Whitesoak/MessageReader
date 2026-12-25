@@ -86,7 +86,7 @@ public partial class MainWindow
         overlay.BeginDrag(new Point(ToX(20), y)); overlay.ContinueDrag(new Point(ToX(10.025), y), ModifierKeys.None); overlay.EndDrag();
         Check(voltage.Current == "49.98 V" && Near(Timeline.Value, 10.025) && voltage.SecondaryCurrent == "46.18 V", "Dragging Y1 did not update primary values and Trace.");
         SetCursor(20); Chart.SecondaryCursorTime = 40;
-        OnChartViewChanged(new ChartBounds(1, 5, -50, 100), false); await Render();
+        OnChartViewChanged(new ChartBounds(1, 5, -50, 100), ChartChange.TimePan); await Render();
         LocateCursorsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Render();
         Check(Chart.GetBounds().XMin < 20 && Chart.GetBounds().XMax > 40 && Chart.CursorTime == 20 && Chart.SecondaryCursorTime == 40 && MeasurementLabel.Text.Contains("20 s"), "Locate cursors moved measurement times or left a cursor outside view.");
         CheckLines(overlay);

@@ -30,7 +30,7 @@ public partial class MainWindow
         }
         Fit(); SelectDemoSignals();
         Check(Width <= 1160 && Height <= 760, "Compact initial window failed.");
-        OnChartViewChanged(new ChartBounds(10, 20, -100, 100), false);
+        OnChartViewChanged(new ChartBounds(10, 20, -100, 100), ChartChange.TimePan);
         Check(Timeline.Value == 15 && Chart.GetBounds().XMin == 10, "Graphic to Trace linkage failed.");
         Timeline.Value = 40;
         Check(Chart.GetBounds().XMin == 35 && Chart.GetBounds().XMax == 45 && Chart.CursorTime == 40, "Trace to Graphic linkage failed.");
@@ -43,7 +43,7 @@ public partial class MainWindow
         string key = charts[0].Signals[0].Series.Key;
         Chart.SetSignalY(key, -100, 100);
         Check(charts[0].GetBounds().YMin == -100 && charts[1].YMin == null, "Per-signal Y adjustment leaked to another chart.");
-        charts[1].RequestView(charts[1].GetBounds() with { XMin = 20, XMax = 30 }, false);
+        charts[1].RequestView(charts[1].GetBounds() with { XMin = 20, XMax = 30 }, ChartChange.TimePan);
         Check(Timeline.Value == 25 && charts.All(c => c.GetBounds().XMin == 20 && c.GetBounds().XMax == 30), "Layer pan did not synchronize all charts.");
         await Render(); SaveScreenshot(Path.Combine(AppContext.BaseDirectory, "smoke-stacked.png"));
         SaveVisual(Chart.CreateExportVisual(), Path.Combine(AppContext.BaseDirectory, "smoke-stacked-export.png"));
@@ -51,9 +51,9 @@ public partial class MainWindow
         LayoutPicker.SelectedIndex = 2; await Render();
         Check(Chart.FloatingWindowCount == 3 && Chart.IndividualChartCount == 3, "Independent signal windows missing.");
         var floating = Chart.IndividualCharts;
-        floating[1].RequestView(floating[1].GetBounds() with { XMin = 2, XMax = 8 }, false);
+        floating[1].RequestView(floating[1].GetBounds() with { XMin = 2, XMax = 8 }, ChartChange.TimePan);
         Check(Timeline.Value == 5 && floating.All(c => c.GetBounds().XMin == 2 && c.GetBounds().XMax == 8), "Floating window X linkage failed.");
-        floating[0].RequestView(floating[0].GetBounds() with { YMin = -25, YMax = 25 }, true);
+        floating[0].RequestView(floating[0].GetBounds() with { YMin = -25, YMax = 25 }, ChartChange.ValueAxis);
         Check(floating[0].YMin == -25 && floating[1].YMin == null, "Floating window Y independence failed.");
         var survivor = Chart.FloatingWindows[1]; survivor.Width = 585; double survivorWidth = survivor.Width;
         Chart.FloatingWindows[0].Close();

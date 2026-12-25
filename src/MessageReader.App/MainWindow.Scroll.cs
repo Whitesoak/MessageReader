@@ -33,14 +33,7 @@ public partial class MainWindow
     private void SmoothScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (sender is not DependencyObject control || e.Delta == 0) return;
-        // The outer Trace grid receives preview events before an expanded signal grid.
-        // Let the signal grid scroll first; at its edge the message list takes over.
-        if (sender is DataGrid outer && e.OriginalSource is DependencyObject origin &&
-            FindDataGrid(origin) is { } inner && inner != outer && ScrollByPixels(inner, e.Delta))
-        {
-            e.Handled = true;
-            return;
-        }
+        // Expanded signals share the outer grid's pixel scroll position.
         if (ScrollByPixels(control, e.Delta)) e.Handled = true;
     }
 }

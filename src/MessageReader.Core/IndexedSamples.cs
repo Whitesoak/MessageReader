@@ -6,7 +6,7 @@ namespace MessageReader.Core;
 // original data, including multiplexed signals with gaps and repeated times.
 internal sealed class IndexedSamples(FrameGroup group, DbcMessage message, DbcSignal signal) : IReadOnlyList<Sample>
 {
-    private readonly record struct Summary(int Page, int Start, Sample Last, Sample Low, Sample High, bool HighFirst);
+    private readonly record struct Summary(int Page, int Start, Sample First, Sample Last, Sample Low, Sample High, bool HighFirst);
     private readonly List<Summary> blocks = [];
     private readonly DbcSignal[] selectors = Selectors(message, signal);
     private Sample first, last;
@@ -45,17 +45,18 @@ internal sealed class IndexedSamples(FrameGroup group, DbcMessage message, DbcSi
     internal void Index(FrameBlock block, int page)
     {
         int start = Count, low = 0, high = 0;
-        Sample min = default, max = default;
+        Sample head = default, min = default, max = default;
         for (int i = 0; i < block.Count; i++)
         {
             if (!Decode(block, i, out var point)) continue;
             if (Count == 0) first = point;
+            if (Count == start) head = point;
             if (Count == start || point.Value < min.Value) { min = point; low = i; }
             if (Count == start || point.Value > max.Value) { max = point; high = i; }
             last = point;
             Count++;
         }
-        if (Count != start) blocks.Add(new(page, start, last, min, max, high < low));
+        if (Count != start) blocks.Add(new(page, start, head, last, min, max, high < low));
     }
 
     private int End(int page) => page + 1 < blocks.Count ? blocks[page + 1].Start : Count;
@@ -102,12 +103,21 @@ internal sealed class IndexedSamples(FrameGroup group, DbcMessage message, DbcSi
     }
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    public IEnumerable<Sample> Range(int begin, int end, double from, double scale)
+    public IEnumerable<Sample> Range(int begin, int end, double from, double scale, bool preview, CancellationToken token)
     {
         for (int page = PageAt(begin); page < blocks.Count && blocks[page].Start <= end; page++)
         {
+            token.ThrowIfCancellationRequested();
             var info = blocks[page];
             int stop = End(page);
+            if (preview && info.Start >= begin && stop - 1 <= end)
+            {
+                yield return info.First;
+                yield return info.HighFirst ? info.High : info.Low;
+                yield return info.HighFirst ? info.Low : info.High;
+                yield return info.Last;
+                continue;
+            }
             double previous = page == 0 ? first.Time : blocks[page - 1].Last.Time;
             // Only skip decoding if the complete block lies in a single physical
             // pixel. Retain both extrema in their original sequence.

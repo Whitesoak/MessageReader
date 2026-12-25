@@ -13,7 +13,20 @@ public partial class MainWindow
     private Point dragStart;
     private object? dragItem;
     private string[] dragSignalKeys = [];
-    private sealed record DecodedRow(string Key, string Name, string Value, Brush Color);
+    private sealed class DecodedRow(string key, string name, string value, Brush color) : System.ComponentModel.INotifyPropertyChanged
+    {
+        public string Key { get; } = key;
+        public string Name { get; } = name;
+        public Brush Color { get; } = color;
+        public string Value { get; private set; } = value;
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        public void Update(string next)
+        {
+            if (Value == next) return;
+            Value = next;
+            PropertyChanged?.Invoke(this, new(nameof(Value)));
+        }
+    }
 
 
     private void ApplySharedViewport()
@@ -27,9 +40,9 @@ public partial class MainWindow
         Timeline.ToolTip = $"Trace / Graphic 同步 · 当前可见范围 {navigation.ViewStart:F6} — {navigation.ViewEnd:F6} s";
         Chart.InvalidateVisual();
     }
-    private void OnChartViewChanged(ChartBounds range, bool y)
+    private void OnChartViewChanged(ChartBounds range, ChartChange change)
     {
-        if (y)
+        if (change == ChartChange.ValueAxis)
         {
             Chart.YMin = range.YMin; Chart.YMax = range.YMax;
             YMinInput.Text = F(range.YMin); YMaxInput.Text = F(range.YMax); Chart.InvalidateVisual();
@@ -37,8 +50,11 @@ public partial class MainWindow
         else
         {
             if (navigation == null) return;
-            StopPlayback(); navigation.SetView(range.XMin, range.XMax, !Chart.SecondaryCursorTime.HasValue);
-            ApplySharedViewport(); SetCursor(navigation.Cursor);
+            StopPlayback();
+            bool follow = change == ChartChange.TimePan && !Chart.SecondaryCursorTime.HasValue;
+            navigation.SetView(range.XMin, range.XMax, follow);
+            ApplySharedViewport();
+            if (follow && navigation.Cursor != Chart.CursorTime) SetCursor(navigation.Cursor);
         }
     }
     private void ZoomIn_Click(object sender, RoutedEventArgs e) => Chart.Zoom(.8);

@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $buildRoot = $PSScriptRoot
 $packageVersion = ([xml](Get-Content -LiteralPath 'Directory.Build.props' -Raw)).Project.PropertyGroup.Version
+# Keep a running portable release intact when building the next version.
+$portableRoot = Join-Path $buildRoot "artifacts/portable-$packageVersion"
 if (-not $DotnetPath) {
     if (Test-Path -LiteralPath '.tools\dotnet\dotnet.exe') { $DotnetPath = Join-Path $buildRoot '.tools\dotnet\dotnet.exe' }
     else { $DotnetPath = (Get-Command dotnet -ErrorAction Stop).Source }
@@ -25,41 +27,42 @@ function Run-Dotnet([string[]]$Arguments) {
 if (-not $SkipTests) {
     Run-Dotnet @('run','--project','tests/MessageReader.Tests/MessageReader.Tests.csproj','-c','Release',"-p:RestoreConfigFile=$config",'--',$buildRoot)
 }
-Run-Dotnet @('publish','src/MessageReader.App/MessageReader.App.csproj','-c','Release','-r','win-x64','--self-contained','true','-p:PublishSingleFile=false','-p:DebugType=None',"-p:RestoreConfigFile=$config",'-o','artifacts/portable','--nologo')
+Run-Dotnet @('publish','src/MessageReader.App/MessageReader.App.csproj','-c','Release','-r','win-x64','--self-contained','true','-p:PublishSingleFile=false','-p:DebugType=None',"-p:RestoreConfigFile=$config",'-o',$portableRoot,'--nologo')
 if (-not $SkipTests) {
-    $smokeBuildProcess = Start-Process -FilePath (Join-Path $buildRoot 'artifacts/portable/MessageReader.exe') -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
+    $smokeBuildProcess = Start-Process -FilePath (Join-Path $portableRoot 'MessageReader.exe') -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
     if (-not $smokeBuildProcess.WaitForExit(45000)) { $smokeBuildProcess.Kill(); throw 'WPF smoke test timed out' }
-    $smokeText = Get-Content -LiteralPath 'artifacts/portable/smoke-result.txt' -Raw -Encoding UTF8
+    $smokeText = Get-Content -LiteralPath (Join-Path $portableRoot 'smoke-result.txt') -Raw -Encoding UTF8
     if ($smokeBuildProcess.ExitCode -ne 0 -or $smokeText -notmatch 'extended-ui=passed' -or $smokeText -notmatch 'axis-cursors=passed' -or $smokeText -notmatch 'signal-filter=passed' -or $smokeText -notmatch 'range-select=passed' -or $smokeText -notmatch 'cursor-readout=passed') { throw "WPF smoke failed: $smokeText" }
     Write-Output $smokeText
-    Copy-Item -LiteralPath artifacts/portable/smoke-ui.png -Destination artifacts/MessageReader-preview.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-stacked.png -Destination artifacts/MessageReader-stacked-preview.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-window.png -Destination artifacts/MessageReader-window-preview.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-floating-export.png -Destination artifacts/MessageReader-multi-chart.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-measurement.png -Destination artifacts/MessageReader-measurement-preview.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-measurement-window.png -Destination artifacts/MessageReader-measurement-window.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-fine-time.png -Destination artifacts/MessageReader-fine-time.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-filter-applied.png -Destination artifacts/MessageReader-filter-preview.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-filter-panel.png -Destination artifacts/MessageReader-filter-panel.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-range-selection.png -Destination artifacts/MessageReader-range-selection.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-cursor-readouts.png -Destination artifacts/MessageReader-cursor-readouts.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-cursor-window.png -Destination artifacts/MessageReader-cursor-window.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-cursor-export.png -Destination artifacts/MessageReader-cursor-export.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-cursor-overlap.png -Destination artifacts/MessageReader-cursor-overlap.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-trace-merged.png -Destination artifacts/MessageReader-trace-merged.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-explorer.png -Destination artifacts/MessageReader-trace-explorer.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-detached.png -Destination artifacts/MessageReader-detached.png -Force
-    Copy-Item -LiteralPath artifacts/portable/smoke-dense-grid.png -Destination artifacts/MessageReader-dense-grid.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-ui.png -Destination artifacts/MessageReader-preview.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-stacked.png -Destination artifacts/MessageReader-stacked-preview.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-window.png -Destination artifacts/MessageReader-window-preview.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-floating-export.png -Destination artifacts/MessageReader-multi-chart.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-measurement.png -Destination artifacts/MessageReader-measurement-preview.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-measurement-window.png -Destination artifacts/MessageReader-measurement-window.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-fine-time.png -Destination artifacts/MessageReader-fine-time.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-filter-applied.png -Destination artifacts/MessageReader-filter-preview.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-filter-panel.png -Destination artifacts/MessageReader-filter-panel.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-range-selection.png -Destination artifacts/MessageReader-range-selection.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-cursor-readouts.png -Destination artifacts/MessageReader-cursor-readouts.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-cursor-window.png -Destination artifacts/MessageReader-cursor-window.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-cursor-export.png -Destination artifacts/MessageReader-cursor-export.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-cursor-overlap.png -Destination artifacts/MessageReader-cursor-overlap.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-trace-merged.png -Destination artifacts/MessageReader-trace-merged.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-trace-long.png -Destination artifacts/MessageReader-trace-long.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-explorer.png -Destination artifacts/MessageReader-trace-explorer.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-detached.png -Destination artifacts/MessageReader-detached.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-dense-grid.png -Destination artifacts/MessageReader-dense-grid.png -Force
 }
-Copy-Item -LiteralPath README.md,THIRD-PARTY-NOTICES.md -Destination artifacts/portable -Force
+Copy-Item -LiteralPath README.md,THIRD-PARTY-NOTICES.md -Destination $portableRoot -Force
 $runtimeNotices = @('LICENSE.TXT','THIRD-PARTY-NOTICES.TXT')
 foreach ($notice in $runtimeNotices) {
     $noticeFile = Get-ChildItem -LiteralPath (Join-Path $env:NUGET_PACKAGES 'microsoft.netcore.app.runtime.win-x64') -Filter $notice -Recurse | Select-Object -First 1
-    if ($noticeFile) { Copy-Item -LiteralPath $noticeFile.FullName -Destination (Join-Path 'artifacts/portable' ('DOTNET-' + $notice)) -Force }
+    if ($noticeFile) { Copy-Item -LiteralPath $noticeFile.FullName -Destination (Join-Path $portableRoot ('DOTNET-' + $notice)) -Force }
     $desktopNotice = Get-ChildItem -LiteralPath (Join-Path $env:NUGET_PACKAGES 'microsoft.windowsdesktop.app.runtime.win-x64') -Filter $notice -Recurse | Select-Object -First 1
-    if ($desktopNotice) { Copy-Item -LiteralPath $desktopNotice.FullName -Destination (Join-Path 'artifacts/portable' ('DOTNET-DESKTOP-' + $notice)) -Force }
+    if ($desktopNotice) { Copy-Item -LiteralPath $desktopNotice.FullName -Destination (Join-Path $portableRoot ('DOTNET-DESKTOP-' + $notice)) -Force }
 }
-$portableRoot = [System.IO.Path]::GetFullPath((Join-Path $buildRoot 'artifacts/portable'))
+# Hash only shipped files in this version's output.
 $hashes = [ordered]@{}
 Get-ChildItem -LiteralPath $portableRoot -File -Recurse | Where-Object { $_.Extension -ne '.pdb' -and $_.Name -ne 'checksums.json' -and $_.Name -notlike 'smoke-*' } | Sort-Object FullName | ForEach-Object {
     $relativePath = $_.FullName.Substring($portableRoot.Length + 1).Replace('\','/')

@@ -48,10 +48,7 @@ public partial class MainWindow
         foreach (var signal in signals)
         {
             signal.ShowReadout = Chart.ShowCursor;
-            signal.Current = signal.ReadAt(Chart.CursorTime);
-            signal.SecondaryCurrent = enabled ? signal.ReadAt(Chart.SecondaryCursorTime!.Value) : "—";
-            signal.Difference = enabled ? CursorReadout.Delta(signal.Series, Chart.CursorTime - signal.OffsetX, Chart.SecondaryCursorTime!.Value - signal.OffsetX) : "—";
-            signal.HasSecondaryCursor = enabled;
+            signal.SetMeasurement(Chart.CursorTime, Chart.SecondaryCursorTime);
         }
         Y2Button.Background = enabled ? new SolidColorBrush(Color.FromRgb(83, 55, 31)) : Brushes.Transparent;
         ChartHint.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;

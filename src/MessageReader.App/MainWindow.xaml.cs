@@ -54,6 +54,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeTraceResize();
         StopRules.ItemsSource = stopRules;
         PassRules.ItemsSource = passRules;
         ApplyTraceLayout();
@@ -80,8 +81,8 @@ public partial class MainWindow : Window
     private async void ReleaseLog(LogData? log)
     {
         if (log == null) return;
-        // An in-flight CSV export may still be enumerating samples from this file.
-        try { await Task.WhenAll(exports).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing); }
+        // Canceled plot workers and CSV exports can still be reading this file.
+        try { await Task.WhenAll(exports.Append(Chart.StopPlotReads())).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing); }
         finally { log.Dispose(); }
     }
     private static string F(double value) => value.ToString("G12", CultureInfo.InvariantCulture);
@@ -169,7 +170,7 @@ public partial class MainWindow : Window
         ResetTraceSource();
         Chart.SecondaryCursorTime = null;
         var selected = signals.Where(s => s.Selected).Select(s => s.Series.Key).ToHashSet();
-        signals.Clear(); traceRows.Clear(); DecodedGrid.ItemsSource = null;
+        signals.Clear(); signalColors.Clear(); traceRows.Clear(); DecodedGrid.ItemsSource = null;
         if (recording != null)
         {
             navigation = new TimeNavigation(0, Math.Max(recording.Log.End, 1e-6));
@@ -178,6 +179,7 @@ public partial class MainWindow : Window
             {
                 var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(Palette[i++ % Palette.Length])!; brush.Freeze();
                 var item = new SignalItem { Series = series, Color = brush, Selected = selected.Contains(series.Key) };
+                signalColors[series.Key] = brush;
                 item.SelectionChanged += SelectionChanged; signals.Add(item);
             }
             Chart.RecordStart = 0; Chart.RecordEnd = Math.Max(recording.Log.End, 1e-6);
@@ -215,7 +217,7 @@ public partial class MainWindow : Window
     private void UpdateCursor(double time)
     {
         CursorInput.Text = time.ToString("F6", CultureInfo.InvariantCulture); Chart.CursorTime = time;
-        RefreshTrace(); Chart.InvalidateVisual();
+        RefreshTrace(cursorOnly: true); Chart.InvalidateVisual();
     }
     private void Trace_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -231,9 +233,9 @@ public partial class MainWindow : Window
     }
     private void UpdateDecoded()
     {
-        if (DecodedGrid == null) return;
+        if (DecodedGrid == null || isTraceMerged) return;
         if ((TraceGrid.SelectedItem as TraceRow)?.Frame is not CanFrame frame || recording == null) { DecodedGrid.ItemsSource = null; return; }
-        DecodedGrid.ItemsSource = DecodeRows(frame);
+        DecodedGrid.ItemsSource = DecodeRows(frame, DecodedGrid.ItemsSource as IReadOnlyList<DecodedRow>);
     }
     private void CursorInput_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { CommitCursor(); e.Handled = true; } }
     private void CursorInput_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => CommitCursor();
@@ -282,12 +284,10 @@ public partial class MainWindow : Window
                 throw new FormatException($"X 轴范围必须在 0 到 {F(recording!.Log.End)} s 之间。");
             if (x0 != null && x1 != null && x0 >= x1 || y0 != null && y1 != null && y0 >= y1) throw new FormatException("最小值必须小于最大值。");
             if (x0.HasValue && x1.HasValue && (!double.IsFinite(x1.Value - x0.Value) || x1.Value - x0.Value < 1e-12) || y0.HasValue && y1.HasValue && (!double.IsFinite(y1.Value - y0.Value) || y1.Value - y0.Value < 1e-12)) throw new FormatException("轴跨度过大或过小，请调整范围。");
-            bool xChanged = navigation != null && (navigation.Minimum != x0 || navigation.Maximum != x1);
-            navigation?.SetView(x0, x1, xChanged && !Chart.SecondaryCursorTime.HasValue);
+            navigation?.SetView(x0, x1);
             Chart.XMin = navigation?.Minimum ?? x0; Chart.XMax = navigation?.Maximum ?? x1;
             if (Chart.Layout == ChartLayout.Overlay) { Chart.YMin = y0; Chart.YMax = y1; }
             ApplySharedViewport();
-            if (navigation != null) SetCursor(navigation.Cursor);
             Chart.InvalidateVisual();
         }
         catch (FormatException ex) { MessageBox.Show(this, ex.Message, "轴范围无效", MessageBoxButton.OK, MessageBoxImage.Information); }
@@ -403,23 +403,38 @@ public partial class MainWindow : Window
     }
     // DataGrid tracks row identity in a hash table. Expansion, decoded details and
     // binding subscriptions must not change a selected row's equality/hash code.
-    private sealed class TraceRow(string key, int channel, string id, string name, string time, string direction, string kind, string length, string data, CanFrame? frame, int eventIndex) : INotifyPropertyChanged
+    private sealed class TraceRow(string key, int channel, string id, string name, int eventIndex) : INotifyPropertyChanged
     {
         public string Key { get; } = key;
         public int Channel { get; } = channel;
         public string Id { get; } = id;
         public string Name { get; } = name;
-        public string Time { get; } = time;
-        public string Direction { get; } = direction;
-        public string Kind { get; } = kind;
-        public string Length { get; } = length;
-        public string Data { get; } = data;
-        public CanFrame? Frame { get; } = frame;
+        public string Time { get; private set; } = "—";
+        public string Direction => Frame?.Direction ?? "—";
+        public string Kind { get; private set; } = "";
+        public string Length => Frame?.Data.Length.ToString(CultureInfo.InvariantCulture) ?? "—";
+        public string Data => Frame?.DataText ?? "尚未出现";
+        public CanFrame? Frame { get; private set; }
+        public int FrameIndex { get; private set; } = -2;
+        public void Update(CanFrame identity, CanFrame? frame, int index, double? time)
+        {
+            var visible = frame ?? identity;
+            Frame = frame;
+            FrameIndex = index;
+            Kind = visible.Remote ? "RTR" : visible.Fd ? "CAN FD" : "CAN";
+            Time = time?.ToString("F6", CultureInfo.InvariantCulture) ?? "—";
+            if (PropertyChanged == null) return;
+            PropertyChanged(this, new(nameof(Time)));
+            PropertyChanged(this, new(nameof(Direction)));
+            PropertyChanged(this, new(nameof(Kind)));
+            PropertyChanged(this, new(nameof(Length)));
+            PropertyChanged(this, new(nameof(Data)));
+        }
         public string ExpansionKey { get; } = eventIndex < 0 ? key : $"{key}#{eventIndex}";
         private bool isExpanded;
         private IReadOnlyList<DecodedRow> decoded = [];
         public bool IsExpanded { get => isExpanded; set { if (isExpanded == value) return; isExpanded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded))); } }
-        public IReadOnlyList<DecodedRow> Decoded { get => decoded; set { decoded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Decoded))); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasNoDecoded))); } }
+        public IReadOnlyList<DecodedRow> Decoded { get => decoded; set { if (ReferenceEquals(decoded, value)) return; decoded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Decoded))); PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasNoDecoded))); } }
         public bool HasNoDecoded => decoded.Count == 0;
         public event PropertyChangedEventHandler? PropertyChanged;
     }
