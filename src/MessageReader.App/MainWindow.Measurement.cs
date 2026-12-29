@@ -51,6 +51,7 @@ public partial class MainWindow
             signal.SetMeasurement(Chart.CursorTime, Chart.SecondaryCursorTime);
         }
         Y2Button.Background = enabled ? (Brush)FindResource("Tint") : Brushes.Transparent;
+        Y2Button.ToolTip = enabled ? "双游标已开启，点击关闭 Y2" : "开启双游标，测量 Δt 和 ΔY";
         MeasurementLabel.Text = enabled ? $"Δt {TimeAxis.FormatDelta(Chart.CursorTime, Chart.SecondaryCursorTime!.Value)}" : "";
         MeasurementLabel.ToolTip = enabled
             ? $"拖动蓝色 Y1 / 橙色 Y2 实线测量；信号栏显示各信号的 Y1/Y2 值。\nY1 = {Chart.CursorTime.ToString("F9", CultureInfo.InvariantCulture)} s\nY2 = {Chart.SecondaryCursorTime!.Value.ToString("F9", CultureInfo.InvariantCulture)} s\nΔt = |Y2 − Y1| = {TimeAxis.FormatDelta(Chart.CursorTime, Chart.SecondaryCursorTime.Value)}\n游标重合时按住 Alt 可优先拖动 Y2。竖线在视图外时点击十字定位图标。"

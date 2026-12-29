@@ -54,42 +54,47 @@ public partial class MainWindow
         TraceExpandColumn.Visibility = isTraceMerged ? Visibility.Visible : Visibility.Collapsed;
         TraceGrid.FrozenColumnCount = isTraceMerged ? 2 : 3;
         Grid.SetColumnSpan(TraceGrid, isTraceMerged ? 3 : 1);
+        Grid.SetColumnSpan(TraceScroll, isTraceMerged ? 3 : 1);
         TraceSplitter.Visibility = DecodedGrid.Visibility = isTraceMerged ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var row in traceRows)
-        {
-            row.IsExpanded = isTraceMerged && expandedTraceKeys.Contains(row.ExpansionKey);
-            if (row.IsExpanded) row.Decoded = DecodeRows(row.Frame);
-        }
+        RefreshExpansion();
         UpdateDecoded();
+    }
+
+    private void ApplyExpansion(TraceRow row)
+    {
+        row.IsExpanded = isTraceMerged && (chronologicalRows?.Expanded(row.FrameIndex) ?? expandedTraceKeys.Contains(row.Key));
+        if (row.IsExpanded) row.Decoded = DecodeRows(row.Frame);
+    }
+
+    private void RefreshExpansion()
+    {
+        // Newly requested frames inherit the same expansion policy without a full-log pass.
+        foreach (var row in chronologicalRows?.Rows ?? traceRows.ToArray()) ApplyExpansion(row);
     }
 
     private void TraceToggle_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not ToggleButton { DataContext: TraceRow row } toggle) return;
         row.IsExpanded = toggle.IsChecked == true;
-        if (row.IsExpanded)
-        {
-            expandedTraceKeys.Add(row.ExpansionKey);
-            row.Decoded = DecodeRows(row.Frame);
-        }
-        else expandedTraceKeys.Remove(row.ExpansionKey);
+        if (chronologicalRows != null) chronologicalRows.SetExpanded(row.FrameIndex, row.IsExpanded);
+        else if (row.IsExpanded) expandedTraceKeys.Add(row.Key);
+        else expandedTraceKeys.Remove(row.Key);
+        if (row.IsExpanded) row.Decoded = DecodeRows(row.Frame);
         e.Handled = true;
     }
 
     private void TraceExpandAll_Click(object sender, RoutedEventArgs e)
     {
         if (!isTraceMerged) TraceLayoutPicker.SelectedIndex = 0;
-        foreach (var row in traceRows)
-        {
-            expandedTraceKeys.Add(row.ExpansionKey);
-            row.Decoded = DecodeRows(row.Frame);
-            row.IsExpanded = true;
-        }
+        if (chronologicalRows != null) chronologicalRows.SetAll(true);
+        else foreach (var row in traceRows) expandedTraceKeys.Add(row.Key);
+        RefreshExpansion();
     }
 
     private void TraceCollapseAll_Click(object sender, RoutedEventArgs e)
     {
-        expandedTraceKeys.Clear();
-        foreach (var row in traceRows) row.IsExpanded = false;
+        if (chronologicalRows != null) chronologicalRows.SetAll(false);
+        else expandedTraceKeys.Clear();
+        RefreshExpansion();
     }
 }

@@ -174,7 +174,7 @@ public partial class MainWindow
         CheckHeights(205, 205, 205);
 
         var oldSize = new Size(Width, Height);
-        Width = 1240; Height = 870; ViewPicker.SelectedIndex = 3;
+        Width = 1240; Height = 870; ViewPicker.SelectedIndex = 2;
         Fit(); SetCursor(21.389); await Render();
         y = Begin(grips[0], ctrl: true, shift: true);
         await Drag(grips[0], y - 20); Finish(grips[0]);

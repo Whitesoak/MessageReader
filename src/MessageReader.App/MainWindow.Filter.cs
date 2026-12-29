@@ -63,7 +63,7 @@ public partial class MainWindow
     private void MessageChecksChanged()
     {
         if (changingMessageChecks) return;
-        chronologicalFrames = null;
+        chronologicalRows = null;
         foreach (var message in messageFilters)
             if (message.Included) excludedMessages.Remove(message.Key); else excludedMessages.Add(message.Key);
         RefreshSignalFilter(); ScrollToFirstFilteredSignal();

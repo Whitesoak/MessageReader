@@ -55,7 +55,7 @@ if (-not $SkipTests) {
     Copy-Item -LiteralPath $portableRoot/smoke-trace-merged.png -Destination artifacts/MessageReader-trace-merged.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-trace-long.png -Destination artifacts/MessageReader-trace-long.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-explorer.png -Destination artifacts/MessageReader-trace-explorer.png -Force
-    Copy-Item -LiteralPath $portableRoot/smoke-detached.png -Destination artifacts/MessageReader-detached.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-resume.png -Destination artifacts/MessageReader-resume.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-dense-grid.png -Destination artifacts/MessageReader-dense-grid.png -Force
 }
 Copy-Item -LiteralPath README.md,THIRD-PARTY-NOTICES.md -Destination $portableRoot -Force

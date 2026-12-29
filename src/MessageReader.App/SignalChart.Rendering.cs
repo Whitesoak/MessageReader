@@ -177,8 +177,10 @@ public sealed partial class SignalChart
         }
         double x = Map(time, bounds.YMin).X;
         bool overlap = SecondaryCursorTime.HasValue && Math.Abs(Map(SecondaryCursorTime.Value, bounds.YMin).X - Map(CursorTime, bounds.YMin).X) < 3;
-        if (!secondary || !overlap) dc.DrawLine(new Pen(Surface, !secondary && overlap ? 6 : 4), new Point(x, plot.Top), new Point(x, plot.Bottom));
-        dc.DrawLine(new Pen(brush, !secondary && overlap ? 4 : 2), new Point(x, plot.Top), new Point(x, plot.Bottom));
+        // Leave a full blue pixel beside Y2 even when both fall between pixels.
+        double thickness = !secondary && overlap ? 5.5 : 2;
+        if (!secondary || !overlap) dc.DrawLine(new Pen(Surface, thickness + 2), new Point(x, plot.Top), new Point(x, plot.Bottom));
+        dc.DrawLine(new Pen(brush, thickness), new Point(x, plot.Top), new Point(x, plot.Bottom));
         var handle = new StreamGeometry();
         using (var c = handle.Open())
         {

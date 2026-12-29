@@ -18,7 +18,7 @@ public partial class AboutWindow : Window
         SetRelease(update);
         Closing += (_, e) => e.Cancel = downloading;
         AddTip("打开文件", "拖入 ASC 或 BLF 日志及 DBC，或点击「演示数据」。");
-        AddTip("查看报文", "顶部可联动或分窗。Trace 可切换逐帧和固定行，拖入 Stop / Pass 过滤报文。");
+        AddTip("查看报文", "顶部可切换合并、Trace 和 Graphic。Trace 点下箭头图标可逐帧滚动，拖入 Stop / Pass 过滤报文。");
         AddTip("添加曲线", "双击信号，或按 Ctrl / Shift 多选后拖入 Graphic。");
         AddTip("缩放与测量", "拖动平移，滚轮缩放时间，Shift + 滚轮缩放数值。框选可局部放大，双游标显示 Δt 和 ΔY。");
     }

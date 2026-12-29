@@ -8,6 +8,50 @@ namespace MessageReader.App;
 
 public partial class MainWindow
 {
+    internal async Task VerifyResumeAsync()
+    {
+        if (ResumeButton.IsEnabled || !Equals(WelcomeDbc.Content, "加载 DBC"))
+            throw new InvalidOperationException("Welcome surface has unexpected initial history.");
+        string folder = Path.Combine(AppContext.BaseDirectory, "samples");
+        string log = Path.Combine(folder, "demo.asc"), dbc = Path.Combine(folder, "demo.dbc");
+        File.WriteAllText(sessionFile, "{");
+        var previous = new MainWindow(sessionFile);
+        try
+        {
+            await previous.OpenPaths(null, dbc);
+            if (previous.ResumeButton.IsEnabled || !Equals(previous.WelcomeDbc.Content, "更改 DBC"))
+                throw new InvalidOperationException("Loading just a DBC created a log entry or failed to update the button.");
+            await previous.OpenPaths(log, null);
+            previous.ShowDemo(firstOpen: true);
+            previous.navigation!.SetView(10, 45);
+            previous.ApplySharedViewport();
+            previous.SetCursor(23.45);
+            previous.Chart.SecondaryCursorTime = 36;
+        }
+        finally { previous.Close(); }
+        var restored = new MainWindow(sessionFile);
+        try
+        {
+            if (!restored.ResumeButton.IsEnabled || !Equals(restored.WelcomeDbc.Content, "更改 DBC") ||
+                !Equals(restored.OpenDbcButton.Header, "更改 DBC") || restored.Welcome.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("Saved DBC and log were not recognized at startup.");
+            var saved = restored.lastSession;
+            restored.lastSession = saved with { Log = sessionFile + ".missing" };
+            await restored.ResumeAsync();
+            if (restored.recording != null || !restored.StatusLabel.Text.Contains("找不到"))
+                throw new InvalidOperationException("Missing log did not leave a usable welcome surface.");
+            restored.lastSession = saved;
+            await restored.ResumeAsync();
+            if (restored.logPath != log || !restored.dbcPaths.SequenceEqual([dbc]) || restored.SignalList.Items.Count != 3 ||
+                !restored.Chronological || !restored.isTraceMerged || restored.Chart.CursorTime != 23.45 ||
+                restored.Chart.SecondaryCursorTime != 36 || restored.navigation?.Minimum != 10 || restored.navigation.Maximum != 45)
+                throw new InvalidOperationException("Resuming a log lost the workspace, DBC, selection or measurement.");
+        }
+        finally { restored.Close(); }
+        ReadSession(); UpdatePresentation(); UpdateLayout();
+        SaveScreenshot(Path.Combine(AppContext.BaseDirectory, "smoke-resume.png"));
+    }
+
     internal async Task VerifyIrisAsync()
     {
         static void Check(bool ok, string message)
@@ -22,14 +66,15 @@ public partial class MainWindow
         }
         string Shot(string name) => Path.Combine(AppContext.BaseDirectory, $"smoke-{name}.png");
 
-        Check(Transport.IsVisible && !Welcome.IsVisible, "Welcome surface did not yield to the recording.");
+        Check(Transport.IsVisible && !Welcome.IsVisible && Equals(((ListBoxItem)ViewPicker.Items[0]).Content, "合并"),
+            "Welcome surface did not yield to the combined view.");
         ShowDemo(firstOpen: true);
         await Task.Delay(220);
         await Render();
         Check(Chronological && isTraceMerged && SignalList.Items.Count == 3, "Demo did not focus the selected signals.");
         SaveScreenshot(Shot("iris"));
         var scroll = ScrollViewerInside(TraceGrid)!;
-        scroll.ScrollToTop();
+        TraceScroll_Scroll(TraceScroll, new ScrollEventArgs(ScrollEventType.ThumbTrack, 0));
         await Render();
         Check(ScrollByPixels(TraceGrid, -120), "Trace wheel input was ignored.");
         if (Animate) await Task.Delay(240);
@@ -53,7 +98,7 @@ public partial class MainWindow
         Chart.SecondaryCursorTime = 40;
         await Render();
         double baseline = Transport.TranslatePoint(new Point(), this).Y;
-        foreach (int mode in new[] { 3, 2, 0, 2, 3, 0 })
+        foreach (int mode in new[] { 2, 1, 0, 1, 2, 0 })
         {
             ViewPicker.SelectedIndex = mode;
             await Render();
@@ -83,7 +128,7 @@ public partial class MainWindow
         Check(!AxisPopup.IsOpen && Chart.GetBounds().XMin == 10 && Chart.GetBounds().XMax == 45, "Axis inspector failed to commit.");
         MoveToggle.IsChecked = false; Click(MoveToggle);
         Fit();
-        ViewPicker.SelectedIndex = 3;
+        ViewPicker.SelectedIndex = 2;
         LayoutPicker.SelectedIndex = 1;
         await Render();
         var previous = Chart.IndividualCharts.ToArray();

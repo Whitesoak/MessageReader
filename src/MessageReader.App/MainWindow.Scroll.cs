@@ -72,6 +72,6 @@ public partial class MainWindow
     {
         if (sender is not DependencyObject control || e.Delta == 0) return;
         // Expanded signals share the outer grid's pixel scroll position.
-        if (ScrollByPixels(control, e.Delta)) e.Handled = true;
+        if (ScrollByPixels(control == TraceScroll ? TraceGrid : control, e.Delta)) e.Handled = true;
     }
 }

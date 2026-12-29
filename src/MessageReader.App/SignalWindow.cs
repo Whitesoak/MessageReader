@@ -20,7 +20,7 @@ public sealed class SignalWindow : Window
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         WindowChrome.SetIsHitTestVisibleInChrome(actions, true);
         var minimize = new Button { Content = "─", Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(0, 0, 4, 0) }; minimize.Click += (_, _) => WindowState = WindowState.Minimized;
-        var maximize = new Button { Content = "□", Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(0, 0, 4, 0) }; maximize.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        var maximize = new Button { Style = (Style)FindResource("MaximizeButton"), Margin = new Thickness(0, 0, 4, 0) }; maximize.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         var close = new Button { Content = "✕", Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(0, 0, 5, 0), ToolTip = "关闭并取消勾选此信号" }; close.Click += (_, _) => Close();
         actions.Children.Add(minimize); actions.Children.Add(maximize); actions.Children.Add(close); Grid.SetColumn(actions, 1); header.Children.Add(actions);
         grid.Children.Add(header); Grid.SetRow(chartPanel, 1); grid.Children.Add(chartPanel);

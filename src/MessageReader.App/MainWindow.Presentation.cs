@@ -54,9 +54,11 @@ public partial class MainWindow
         Welcome.Visibility = welcome ? Visibility.Visible : Visibility.Collapsed;
         PaneGrid.Visibility = Transport.Visibility = ViewBar.Visibility = welcome ? Visibility.Collapsed : Visibility.Visible;
         DemoButton.Visibility = welcome ? Visibility.Collapsed : Visibility.Visible;
-        FilterButton.Visibility = welcome && dbcPaths.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        WelcomeHint.Text = dbcPaths.Length == 0 ? "拖入 ASC、BLF 或 DBC 文件，也可以一起拖入"
-            : $"已加载 {dbcPaths.Length} 个 DBC 文件，拖入 ASC 或 BLF 开始分析";
+        FilterButton.Visibility = welcome && messageFilters.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ResumeButton.IsEnabled = !string.IsNullOrWhiteSpace(lastSession.Log);
+        ResumeButton.ToolTip = ResumeButton.IsEnabled ? lastSession.Log : "打开日志后可从上次的位置继续";
+        WelcomeDbc.Content = OpenDbcButton.Header = dbcPaths.Length == 0 ? "加载 DBC" : "更改 DBC";
+        WelcomeDbc.ToolTip = dbcPaths.Length == 0 ? "选择一个或多个 DBC · Ctrl+D" : string.Join("\n", dbcPaths);
         if (entering) Reveal(PaneGrid, 7);
     }
 

@@ -51,9 +51,11 @@ public partial class MainWindow : Window
         Fit(); SelectDemoSignals();
     }
 
-    public MainWindow()
+    public MainWindow(string? settingsPath = null)
     {
         InitializeComponent();
+        sessionFile = settingsPath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MessageReader", "session.json");
+        ReadSession();
         UpdatePresentation();
         Loaded += (_, _) => Reveal(WelcomeBody, 7);
         InitializeTraceResize();
@@ -77,7 +79,7 @@ public partial class MainWindow : Window
             SetCursor(Math.Min(t, recording.Log.End), true);
             if (t >= recording.Log.End) StopPlayback();
         };
-        Closing += (_, _) => { graphicsWindow = null; loading?.Cancel(); StopScrolling(); StopPlayback(); Chart.Dispose(); };
+        Closing += (_, _) => { SaveSession(); loading?.Cancel(); StopScrolling(); StopPlayback(); Chart.Dispose(); };
         Closed += (_, _) => ReleaseLog(recording?.Log);
     }
     private async void ReleaseLog(LogData? log)
@@ -95,7 +97,7 @@ public partial class MainWindow : Window
     {
         if (loading != null) return;
         var dialog = new OpenFileDialog { Filter = "CAN 日志 (*.asc;*.blf)|*.asc;*.blf", Title = "打开 CAN 日志" };
-        if (dialog.ShowDialog(this) == true) await LoadFiles(dialog.FileName, dbcPaths);
+        if (dialog.ShowDialog(this) == true) await LoadFiles(dialog.FileName);
     }
     private async void OpenDbc_Click(object sender, RoutedEventArgs e)
     {
@@ -103,8 +105,8 @@ public partial class MainWindow : Window
         var dialog = new OpenFileDialog { Filter = "DBC 数据库 (*.dbc)|*.dbc", Multiselect = true, Title = "选择 DBC（可多选；替换当前数据库）" };
         if (dialog.ShowDialog(this) == true) await LoadFiles(logPath, dialog.FileNames, true);
     }
-    public Task OpenPaths(string? log, string? dbc) => LoadFiles(log ?? logPath, dbc == null ? dbcPaths : [dbc], log == null);
-    private async Task LoadFiles(string? newLogPath, string[] newDbcPaths, bool keepLog = false)
+    public Task OpenPaths(string? log, string? dbc) => LoadFiles(log ?? logPath, dbc == null ? null : [dbc], log == null);
+    private async Task LoadFiles(string? newLogPath, string[]? databases = null, bool keepLog = false, Session? resume = null, bool isDemo = false)
     {
         if (loading != null) return;
         using var cts = new CancellationTokenSource(); loading = cts;
@@ -113,6 +115,10 @@ public partial class MainWindow : Window
         try
         {
             var existing = recording;
+            if (newLogPath != null) newLogPath = Path.GetFullPath(newLogPath);
+            var previous = lastSession.Databases ?? [];
+            var newDbcPaths = databases?.Select(Path.GetFullPath).ToArray() ?? previous.Where(File.Exists).ToArray();
+            int missing = databases == null ? previous.Length - newDbcPaths.Length : 0;
             bool reuseLog = keepLog && newLogPath != null && newLogPath == logPath && existing != null;
             double weight = reuseLog ? 0 : newDbcPaths.Length == 0 ? 1 : .7;
             void Report(string stage, double value)
@@ -133,11 +139,13 @@ public partial class MainWindow : Window
             }, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             recording = result.Recording; logPath = newLogPath; dbcPaths = newDbcPaths;
+            demo = isDemo || (reuseLog && demo);
             pending = null;
             if (existing?.Log != recording?.Log) ReleaseLog(existing?.Log);
             OnlySelected.IsChecked = false;
+            Rebuild(resume); RebuildMessageFilters(result.Database); RefreshSignalFilter();
             UpdatePresentation();
-            Rebuild(); RebuildMessageFilters(result.Database); RefreshSignalFilter();
+            if (resume != null) RestoreView(resume);
             FileLabel.Text = (logPath == null ? "未打开日志" : Path.GetFileName(logPath)) + "   /   " + (dbcPaths.Length == 0 ? "未加载 DBC · 显示原始报文" : string.Join(", ", dbcPaths.Select(Path.GetFileName)));
             FileLabel.ToolTip = (logPath ?? "") + "\n" + string.Join("\n", dbcPaths);
             if (recording == null) StatusLabel.Text = $"● DBC 已加载 · {result.Database.Messages.Count} 个报文定义 · 请打开 ASC / BLF";
@@ -153,6 +161,8 @@ public partial class MainWindow : Window
                 if (warnings.Length > 0) MessageBox.Show(this, string.Join("\n", warnings.Take(12)), "读取提示", MessageBoxButton.OK, MessageBoxImage.Information);
                 if (dbcPaths.Length > 0 && signals.Count == 0) MessageBox.Show(this, "日志已打开，但 DBC 未解码出信号。请核对报文 ID、标准/扩展帧标志和数据长度。", "未匹配到信号", MessageBoxButton.OK, MessageBoxImage.Information);
             }
+            if (!demo) SaveSession(databasesChanged: true);
+            if (missing > 0) StatusLabel.Text += $" · {missing} 个 DBC 不可用，请在「文件」中重新选择。";
         }
         catch (OperationCanceledException) { StatusLabel.Text = "已取消读取，保留原有数据。"; }
         catch (IOException ex) when ((ex.HResult & 0xffff) is 39 or 112)
@@ -165,15 +175,15 @@ public partial class MainWindow : Window
     }
     private void SetBusy(bool busy)
     {
-        WelcomeActions.IsEnabled = OpenLogButton.IsEnabled = OpenDbcButton.IsEnabled = DemoButton.IsEnabled = !busy;
+        WelcomeActions.IsEnabled = OpenLogButton.IsEnabled = OpenDbcButton.IsEnabled = DemoMenu.IsEnabled = DemoButton.IsEnabled = !busy;
         LoadProgress.Value = 0; LoadProgress.Visibility = CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
     }
     private void Cancel_Click(object sender, RoutedEventArgs e) => loading?.Cancel();
-    private void Rebuild()
+    private void Rebuild(Session? resume)
     {
         ResetTraceSource();
         Chart.SecondaryCursorTime = null;
-        var selected = signals.Where(s => s.Selected).Select(s => s.Series.Key).ToHashSet();
+        var selected = resume?.Selected?.ToHashSet() ?? signals.Where(s => s.Selected).Select(s => s.Series.Key).ToHashSet();
         signals.Clear(); signalColors.Clear(); traceRows.Clear(); DecodedGrid.ItemsSource = null;
         if (recording != null)
         {
@@ -201,7 +211,7 @@ public partial class MainWindow : Window
         RefreshSignalFilter();
     }
     private void SignalSearch_Changed(object sender, TextChangedEventArgs e) { signalView?.Refresh(); ScrollToFirstFilteredSignal(); }
-    private void TraceSearch_Changed(object sender, TextChangedEventArgs e) { chronologicalFrames = null; if (TraceGrid != null) RefreshTrace(); }
+    private void TraceSearch_Changed(object sender, TextChangedEventArgs e) { chronologicalRows = null; if (TraceGrid != null) RefreshTrace(); }
     private void ClearSignals_Click(object sender, RoutedEventArgs e)
     {
         OnlySelected.IsChecked = false;
@@ -240,8 +250,9 @@ public partial class MainWindow : Window
     private void Trace_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (refreshingTrace || e.Source != TraceGrid) return;
-        if (Chronological && e.AddedItems.Count == 1 && e.AddedItems[0] is TraceRow { Frame: { } frame })
+        if (chronologicalRows != null && e.AddedItems.Count == 1 && e.AddedItems[0] is TraceRow { Frame: { } frame } selected)
         {
+            chronologicalRows.Selected = selected;
             StopPlayback();
             refreshingTrace = true;
             try { SetCursor(frame.Time, true); }
@@ -252,7 +263,7 @@ public partial class MainWindow : Window
     private void UpdateDecoded()
     {
         if (DecodedGrid == null || isTraceMerged) return;
-        if ((TraceGrid.SelectedItem as TraceRow)?.Frame is not CanFrame frame || recording == null) { DecodedGrid.ItemsSource = null; return; }
+        if ((chronologicalRows?.Selected ?? TraceGrid.SelectedItem as TraceRow)?.Frame is not CanFrame frame || recording == null) { DecodedGrid.ItemsSource = null; return; }
         DecodedGrid.ItemsSource = DecodeRows(frame, DecodedGrid.ItemsSource as IReadOnlyList<DecodedRow>);
     }
     private void CursorInput_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { CommitCursor(); e.Handled = true; } }
@@ -273,9 +284,9 @@ public partial class MainWindow : Window
         if (playback.IsEnabled) { StopPlayback(); return; }
         if (recording == null) return;
         if (Timeline.Value >= recording.Log.End) SetCursor(recording.Log.Start);
-        playbackStart = Timeline.Value; playbackClock.Restart(); playback.Start(); GraphPlay.Content = PlayButton.Content = "Ⅱ";
+        playbackStart = Timeline.Value; playbackClock.Restart(); playback.Start(); PlayButton.Content = "Ⅱ";
     }
-    private void StopPlayback() { playback.Stop(); playbackClock.Stop(); if (PlayButton != null) GraphPlay.Content = PlayButton.Content = "▶"; }
+    private void StopPlayback() { playback.Stop(); playbackClock.Stop(); if (PlayButton != null) PlayButton.Content = "▶"; }
     private void Fit_Click(object sender, RoutedEventArgs e) { Fit(); AxisPopup.IsOpen = false; }
     private void Fit()
     {
@@ -316,7 +327,8 @@ public partial class MainWindow : Window
         if (loading != null) return;
         string directory = Path.Combine(AppContext.BaseDirectory, "samples");
         var previous = recording;
-        await OpenPaths(Path.Combine(directory, "demo.asc"), Path.Combine(directory, "demo.dbc"));
+        if (!demo && recording != null) SaveSession();
+        await LoadFiles(Path.Combine(directory, "demo.asc"), [Path.Combine(directory, "demo.dbc")], isDemo: true);
         if (recording != null && recording != previous) ShowDemo(previous == null);
     }
     private void ShowDemo(bool firstOpen)
@@ -437,7 +449,7 @@ public partial class MainWindow : Window
     }
     // DataGrid tracks row identity in a hash table. Expansion, decoded details and
     // binding subscriptions must not change a selected row's equality/hash code.
-    private sealed class TraceRow(string key, int channel, string id, string name, int eventIndex) : INotifyPropertyChanged
+    private sealed class TraceRow(string key, int channel, string id, string name) : INotifyPropertyChanged
     {
         public string Key { get; } = key;
         public int Channel { get; } = channel;
@@ -464,7 +476,6 @@ public partial class MainWindow : Window
             PropertyChanged(this, new(nameof(Length)));
             PropertyChanged(this, new(nameof(Data)));
         }
-        public string ExpansionKey { get; } = eventIndex < 0 ? key : $"{key}#{eventIndex}";
         private bool isExpanded;
         private IReadOnlyList<DecodedRow> decoded = [];
         public bool IsExpanded { get => isExpanded; set { if (isExpanded == value) return; isExpanded = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded))); } }

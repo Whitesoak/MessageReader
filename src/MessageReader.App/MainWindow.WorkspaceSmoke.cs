@@ -12,6 +12,23 @@ namespace MessageReader.App;
 
 public partial class MainWindow
 {
+    private sealed class RepeatedFrames(CanFrame frame, int count) : IReadOnlyList<CanFrame>
+    {
+        public int Reads { get; private set; }
+        public int Count => count;
+        public CanFrame this[int index]
+        {
+            get
+            {
+                if ((uint)index >= Count) throw new ArgumentOutOfRangeException(nameof(index));
+                if (++Reads > 10000) throw new InvalidOperationException("Trace enumerated the recording.");
+                return frame;
+            }
+        }
+        public IEnumerator<CanFrame> GetEnumerator() => Enumerable.Repeat(frame, Count).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     internal async Task VerifyWorkspaceAsync()
     {
         static void Check(bool pass, string message) { if (!pass) throw new InvalidOperationException(message); }
@@ -26,44 +43,66 @@ public partial class MainWindow
         Toggle(DeltaToggle);
         Check(traceRows.All(r => r.Time == "0.050000"), "Fixed rows must use the preceding frame for the same ID.");
         Toggle(ChronoToggle);
-        Check(traceRows.Count == PageSize && chronologicalFrames?.Count == 2402, "Missing events in chronological Trace.");
-        Check(traceRows[0].Time == "0.048000" && traceRows[1].Time == "0.002000", "Relative time across the page boundary was lost.");
+        void DragTo(double index) => TraceScroll_Scroll(TraceScroll, new ScrollEventArgs(ScrollEventType.ThumbTrack, index));
+        TraceRow Event(int index) => chronologicalRows!.At(index) ?? throw new InvalidOperationException($"Frame {index} is not in buffer {chronologicalRows!.Start}.");
+        bool Realized(int index) => TraceGrid.ItemContainerGenerator.ContainerFromItem(Event(index)) is DataGridRow { IsVisible: true };
         await Render();
-        TraceGrid.SelectedItem = traceRows[1]; await Render();
-        Check(Chart.CursorTime == traceRows[1].Frame!.Time, $"Chronological selection did not seek: selected={TraceGrid.SelectedIndex}, cursor={Chart.CursorTime}, expected={traceRows[1].Frame!.Time}, refreshing={refreshingTrace}.");
+        Check(chronologicalRows?.Count == 2402 && TraceScroll.IsVisible, "Missing events in chronological Trace.");
+        DragTo(511); await Render();
+        Check(Event(512).Time == "0.048000" && Event(513).Time == "0.002000", "Relative time was lost.");
+        Check(Realized(512), $"Continuous scroll skipped a frame at {TraceScroll.Value}.");
+        TraceGrid.SelectedItem = Event(513); await Render();
+        Check(Chart.CursorTime == Event(513).Frame!.Time, "Chronological selection did not seek.");
         Toggle(PresetToggle);
         Toggle(RxOption);
-        Check(traceRows.Count == 0 && signals.Any(s => s.Selected && s.IncludedByFilter), "Trace preset leaked to Graphic.");
+        Check(TraceGrid.Items.Count == 0 && signals.Any(s => s.Selected && s.IncludedByFilter), "Trace preset leaked to Graphic.");
         Toggle(RxOption);
         Toggle(AnalysisToggle);
         Check(AnalysisPanel.IsVisible && !PresetPanel.IsVisible, "Trace Explorer did not switch panels.");
         Toggle(PassOption);
-        Check(chronologicalFrames?.Count == 2402, "Enabling an empty Pass filter removed the drag source.");
+        Check(chronologicalRows?.Count == 2402, "Enabling an empty Pass filter removed the drag source.");
         var stop = new Button { Tag = "Stop" };
         var pass = new Button { Tag = "Pass" };
-        AddTraceRule(stop, traceRows.First(r => r.Name == "BatteryStatus"));
-        Check(traceRows.All(r => r.Name == "MotorStatus") && chronologicalFrames?.Count == 1201, "Stop filter did not remove all matches.");
-        AddTraceRule(pass, traceRows[0]);
+        AddTraceRule(stop, chronologicalRows!.Rows.First(r => r.Name == "BatteryStatus"));
+        Check(chronologicalRows?.Count == 1201 && chronologicalRows!.Rows[0].Name == "MotorStatus" && chronologicalRows.Rows[^1].Name == "MotorStatus", "Stop filter did not remove all matches.");
+        AddTraceRule(pass, chronologicalRows!.Rows[0]);
         Toggle(FilterActive);
-        Check(chronologicalFrames?.Count == 2402, "Analysis filter bypass did not restore hidden events.");
+        Check(chronologicalRows?.Count == 2402, "Analysis filter bypass did not restore hidden events.");
         Toggle(StopOption); Toggle(FilterActive);
-        Check(chronologicalFrames?.Count == 1201 && traceRows.All(r => r.Name == "MotorStatus"), "Pass filter did not isolate the message.");
+        Check(chronologicalRows?.Count == 1201 && chronologicalRows!.Rows[0].Name == "MotorStatus", "Pass filter did not isolate the message.");
         Click(ClearTraceButton);
-        Check(traceRows.Count == 0 && recording!.Log.Frames.Count == 2402, "Clear changed the recording.");
+        Check(TraceGrid.Items.Count == 0 && recording!.Log.Frames.Count == 2402, "Clear changed the recording.");
         Click(RestoreTraceButton);
         ResetTraceFilters_Click(this, new RoutedEventArgs());
         Toggle(DeltaToggle); TraceLayoutPicker.SelectedIndex = 0;
         SetCursor(20); await Render();
-        Check(TraceGrid.SelectedIndex == 288 && TraceGrid.ItemContainerGenerator.ContainerFromIndex(288) is DataGridRow { IsVisible: true },
-            $"Chronological Trace did not bring 20 s into view. Selected {TraceGrid.SelectedIndex}, offset {ScrollViewerInside(TraceGrid)?.VerticalOffset}, expected {traceRows[288].Time}, cursor {Chart.CursorTime}.");
+        Check(TraceGrid.SelectedItem == Event(800) && Realized(800),
+            $"Chronological Trace did not bring 20 s into view. Selected {TraceGrid.SelectedIndex}, cursor {Chart.CursorTime}.");
         SaveScreenshot(Screenshot("explorer"));
-        var originalFrames = chronologicalFrames;
-        chronologicalFrames = Enumerable.Repeat(recording!.Log.Frames[0], PageSize * 2 + 1).ToList();
-        tracePage = -1; SetCursor(0);
-        TracePage_Click(new Button { Tag = "-1" }, new RoutedEventArgs());
-        Check(tracePage == 1 && TraceGrid.SelectedIndex == 0, "Equal timestamps made an earlier Trace page unreachable.");
-        chronologicalFrames = originalFrames;
-        tracePage = -1; SetCursor(20);
+        var repeated = new RepeatedFrames(recording!.Log.Frames[0], 1_000_000);
+        chronologicalRows = new ChronologicalRows(this, repeated, false);
+        SetCursor(0); await Render();
+        Check(TraceGrid.SelectedItem == Event(repeated.Count - 1) && Realized(repeated.Count - 1),
+            "Trace could not seek to the last row of a long recording.");
+        DragTo(123455); await Render();
+        TraceGrid.SelectedItem = Event(123456); await Render();
+        Check(TraceGrid.SelectedItem == Event(123456) && Chart.CursorTime == 0 && Realized(123456) && repeated.Reads < 1000,
+            $"Equal timestamps or excessive frame reads ({repeated.Reads}) during scrolling.");
+        var viewer = ScrollViewerInside(TraceGrid)!;
+        var oldStart = chronologicalRows.Start;
+        viewer.ScrollToVerticalOffset(viewer.ScrollableHeight * .9); await Render(); await Render();
+        Check(chronologicalRows.Start > oldStart && TraceScroll.Value > oldStart + 210 && TraceScroll.Value < oldStart + 240,
+            $"Downward scroll jumped at the buffer edge: {oldStart} to {chronologicalRows.Start}, position {TraceScroll.Value}.");
+        oldStart = chronologicalRows.Start;
+        viewer.ScrollToVerticalOffset(viewer.ScrollableHeight * .1); await Render(); await Render();
+        Check(chronologicalRows.Start < oldStart && TraceScroll.Value > oldStart + 15 && TraceScroll.Value < oldStart + 35,
+            $"Upward scroll jumped at the buffer edge: {oldStart} to {chronologicalRows.Start}, position {TraceScroll.Value}.");
+        TraceExpandAll_Click(this, new RoutedEventArgs());
+        DragTo(999);
+        Check(Event(999).IsExpanded && Event(999).Decoded.Count > 0, "Unseen rows did not inherit Expand All.");
+        TraceCollapseAll_Click(this, new RoutedEventArgs());
+        Check(!Event(999).IsExpanded, "Virtual rows were not collapsed.");
+        chronologicalRows = null; SetCursor(20);
         Toggle(AnalysisToggle);
         Toggle(ChronoToggle); TraceLayoutPicker.SelectedIndex = 1;
         Check(traceRows.Count == 2 && traceRows[0].Time == "20.000000", "Fixed absolute time was not restored.");
@@ -74,15 +113,11 @@ public partial class MainWindow
         var voltage = signals.Single(s => s.Name == "PackVoltage");
         Check(Chart.ShowCursor && voltage.Difference == "-1.64 V", "Difference cursors did not display the signed voltage delta.");
         ViewPicker.SelectedIndex = 1; await Render();
-        Check(graphicsWindow?.IsVisible == true && Window.GetWindow(Chart) == graphicsWindow && TracePanel.IsVisible, "Separate Graphic window missing.");
+        Check(ViewPicker.Items.Count == 3, "Unexpected workspace view.");
         Timeline.Value = 21; await Render();
-        Check(Chart.CursorTime == 21 && Chart.SecondaryCursorTime == 40, "Detached view lost its cursors.");
-        SaveVisual(graphicsWindow!, Screenshot("detached"));
-        graphicsWindow!.Close(); await Render();
-        Check(ViewPicker.SelectedIndex == 0 && Window.GetWindow(Chart) == this && PaneSplitter.IsVisible, "Closing the Graphic window did not redock it.");
-        ViewPicker.SelectedIndex = 2; await Render();
+        Check(Chart.CursorTime == 21 && Chart.SecondaryCursorTime == 40, "Trace-only view lost its cursors.");
         Check(TracePanel.IsVisible && !GraphicPanel.IsVisible && GraphicRowHeight.ActualHeight == 0, "Trace-only mode left an empty pane.");
-        ViewPicker.SelectedIndex = 3; await Render();
+        ViewPicker.SelectedIndex = 2; await Render();
         Check(!TracePanel.IsVisible && GraphicPanel.IsVisible && TraceRowHeight.ActualHeight == 0, "Graphic-only mode left an empty pane.");
         SignalList.SelectedItem = voltage;
         double original = voltage.Series.Samples[0].Value;

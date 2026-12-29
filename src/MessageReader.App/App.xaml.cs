@@ -38,13 +38,16 @@ public partial class App : Application
     {
         base.OnStartup(e); _ = CleanupSetup();
         DispatcherUnhandledException += (_, a) => { MessageBox.Show(a.Exception.Message, "MessageReader", MessageBoxButton.OK, MessageBoxImage.Error); a.Handled = true; };
-        var main = new MainWindow(); MainWindow = main;
-        if (e.Args.Contains("--smoke")) main.Loaded += async (_, _) =>
+        string? testFile = e.Args.Contains("--smoke") ? Path.Combine(Path.GetTempPath(), $"MessageReader-{Guid.NewGuid():N}.json") : null;
+        var main = new MainWindow(testFile); MainWindow = main;
+        if (testFile != null) main.Closed += (_, _) => File.Delete(testFile);
+        if (testFile != null) main.Loaded += async (_, _) =>
         {
             try
             {
                 main.UpdateLayout();
                 main.SaveScreenshot(Path.Combine(AppContext.BaseDirectory, "smoke-start.png"));
+                await main.VerifyResumeAsync();
                 await main.OpenPaths(Path.Combine(AppContext.BaseDirectory, "samples", "demo.asc"), Path.Combine(AppContext.BaseDirectory, "samples", "demo.dbc"));
                 await main.VerifyIrisAsync();
                 main.SelectDemoSignals(); main.VerifyUi(); main.UpdateLayout();

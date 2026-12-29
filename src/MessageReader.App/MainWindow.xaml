@@ -25,6 +25,7 @@
                 <ContextMenu>
                   <MenuItem x:Name="OpenLogButton" Header="打开 ASC / BLF" InputGestureText="Ctrl+O" Click="OpenLog_Click"/>
                   <MenuItem x:Name="OpenDbcButton" Header="加载 DBC" InputGestureText="Ctrl+D" Click="OpenDbc_Click"/>
+                  <MenuItem x:Name="DemoMenu" Header="演示数据" Click="Demo_Click"/>
                   <MenuItem Header="导出 CSV" Click="ExportCsv_Click"/>
                   <MenuItem Header="保存图像" Click="ExportImage_Click"/>
                 </ContextMenu>
@@ -32,7 +33,7 @@
             </Button>
             <TextBlock x:Name="FileLabel" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" FontSize="12" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
           </DockPanel>
-          <Border x:Name="ViewBar" Grid.Column="1" Background="#1F1B2B" Padding="3" CornerRadius="10" Height="34" Width="254" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+          <Border x:Name="ViewBar" Grid.Column="1" Background="#1F1B2B" Padding="3" CornerRadius="10" Height="34" Width="192" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
             <Grid>
               <Border Width="62" HorizontalAlignment="Left" Background="#514263" CornerRadius="8" IsHitTestVisible="False">
                 <Border.RenderTransform><TranslateTransform x:Name="ViewMarker"/></Border.RenderTransform>
@@ -54,8 +55,7 @@
                     </Style.Triggers>
                   </Style>
                 </ListBox.ItemContainerStyle>
-                <ListBoxItem Content="联动" ToolTip="合并显示 Trace 和 Graphic"/>
-                <ListBoxItem Content="分窗" ToolTip="将 Graphic 移到另一个窗口"/>
+                <ListBoxItem Content="合并" ToolTip="同时显示 Trace 和 Graphic"/>
                 <ListBoxItem Content="Trace" ToolTip="仅看报文"/>
                 <ListBoxItem Content="Graphic" ToolTip="仅看波形"/>
               </ListBox>
@@ -76,9 +76,13 @@
               <Ellipse x:Name="UpdateDot" Visibility="Collapsed" IsHitTestVisible="False" Fill="#FF697F" Width="7" Height="7" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,1,1,0"/>
             </Grid>
             <Border Style="{StaticResource ToolDivider}"/>
-            <Button Style="{StaticResource Ghost}" Width="32" Content="─" Click="Minimize_Click" AutomationProperties.Name="最小化"/>
-            <Button Style="{StaticResource Ghost}" Width="32" Content="□" Click="Maximize_Click" AutomationProperties.Name="最大化或还原"/>
-            <Button Style="{StaticResource Ghost}" Width="32" Content="✕" Click="Close_Click" AutomationProperties.Name="关闭"/>
+            <Button Style="{StaticResource Ghost}" Width="32" Click="Minimize_Click" AutomationProperties.Name="最小化">
+              <Path Stroke="{StaticResource Text}" StrokeThickness="1.2" Data="M0,6 H12" Width="12" Height="12"/>
+            </Button>
+            <Button Style="{StaticResource MaximizeButton}" Click="Maximize_Click"/>
+            <Button Style="{StaticResource Ghost}" Width="32" Click="Close_Click" AutomationProperties.Name="关闭">
+              <Path Stroke="{StaticResource Text}" StrokeThickness="1.2" Data="M1,1 L11,11 M1,11 L11,1" Width="12" Height="12"/>
+            </Button>
           </StackPanel>
         </Grid>
       </Border>
@@ -118,19 +122,22 @@
                   <Path Style="{StaticResource ToolIcon}" StrokeThickness="2.4" Data="M4,4 L16,16 M4,16 L16,4"/>
                 </Button>
                 <Button x:Name="RestoreTraceButton" Visibility="Collapsed" Content="恢复" Padding="6,3" VerticalAlignment="Center" Click="RestoreTrace_Click"/>
-                <ToggleButton x:Name="DeltaToggle" Style="{StaticResource ToolToggle}" ToolTip="绝对时间 / 相对时间（固定行显示同 ID 周期）" Click="TraceMode_Click">
+                <ToggleButton x:Name="DeltaToggle" Style="{StaticResource ToolToggle}" Click="TraceMode_Click">
                   <Path Style="{StaticResource ToolIcon}" Data="M1,16 L7,4 L13,16 Z M16,5 V15 Q16,17 19,16 M14,9 H19"/>
                 </ToggleButton>
-                <ToggleButton x:Name="ChronoToggle" Style="{StaticResource ToolToggle}" Width="48" Click="TraceMode_Click" Content="逐帧" ToolTip="逐帧时间顺序 / 每个 ID 固定一行"/>
-                <ToggleButton x:Name="FilterActive" Style="{StaticResource ToolToggle}" IsChecked="True" ToolTip="启用或旁路全部分析过滤规则" Click="TraceFilters_Changed">
+                <ToggleButton x:Name="ChronoToggle" Style="{StaticResource ToolToggle}" Click="TraceMode_Click">
+                  <Grid>
+                    <Path Style="{StaticResource ToolIcon}" Data="M2,3 H13 M2,7 H11 M2,11 H10 M2,15 H9"/>
+                    <Path Style="{StaticResource ToolIcon}" Stroke="{StaticResource SecondCursor}" Data="M15,6 V17 M11,13 L15,17 L19,13"/>
+                  </Grid>
+                </ToggleButton>
+                <ToggleButton x:Name="FilterActive" Style="{StaticResource ToolToggle}" IsChecked="True" Click="TraceFilters_Changed">
                   <Path Style="{StaticResource ToolIcon}" Data="M6,2 H18 V15 H14 M9,5 H15 M1,8 H14 L9,13 V17 L6,19 V13 Z"/>
                 </ToggleButton>
-                <Border Style="{StaticResource ToolDivider}"/>
                 <Grid DockPanel.Dock="Right" Width="164" VerticalAlignment="Center">
                   <TextBox x:Name="TraceSearch" Height="29" TextChanged="TraceSearch_Changed" ToolTip="筛选 ID / 报文名 / 通道" AutomationProperties.Name="搜索报文"/>
                   <TextBlock Style="{StaticResource Hint}" Text="搜索报文、ID 或通道" DataContext="{Binding ElementName=TraceSearch}"/>
                 </Grid>
-                <TextBlock x:Name="TraceModeLabel" VerticalAlignment="Center" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" Text="固定行 · 绝对时间"/>
               </DockPanel>
               <DockPanel Grid.Row="1" Margin="10,0">
                 <Border x:Name="TraceExplorer" Visibility="Collapsed" Width="184" Padding="8,4" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" Margin="0,0,6,0">
@@ -178,7 +185,7 @@
                   </ScrollViewer>
                 </Border>
                 <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1.4*" MinWidth="245" /><ColumnDefinition Width="8" /><ColumnDefinition Width="*" MinWidth="155" /></Grid.ColumnDefinitions>
-                <DataGrid x:Name="TraceGrid" FrozenColumnCount="2" RowHeight="NaN" MinRowHeight="29" VirtualizingPanel.ScrollUnit="Pixel" PreviewMouseWheel="SmoothScroll_PreviewMouseWheel" SelectionChanged="Trace_SelectionChanged" PreviewMouseLeftButtonDown="TraceDrag_MouseDown" PreviewMouseMove="TraceDrag_MouseMove" PreviewMouseLeftButtonUp="TraceDrag_MouseUp" ToolTip="拖动报文到 Graphic 添加信号。拖表头分隔线时，Ctrl 联动调宽，Ctrl+Shift 先等宽再联动。">
+                <DataGrid x:Name="TraceGrid" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" ScrollViewer.ScrollChanged="TraceGrid_ScrollChanged" FrozenColumnCount="2" RowHeight="NaN" MinRowHeight="29" VirtualizingPanel.ScrollUnit="Pixel" PreviewMouseWheel="SmoothScroll_PreviewMouseWheel" SelectionChanged="Trace_SelectionChanged" PreviewMouseLeftButtonDown="TraceDrag_MouseDown" PreviewMouseMove="TraceDrag_MouseMove" PreviewMouseLeftButtonUp="TraceDrag_MouseUp" ToolTip="拖动报文到 Graphic 添加信号。拖表头分隔线时，Ctrl 联动调宽，Ctrl+Shift 先等宽再联动。">
                   <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Expand All" Click="TraceExpandAll_Click" /><MenuItem Header="Collapse All" Click="TraceCollapseAll_Click" /></ContextMenu></DataGrid.ContextMenu>
                   <DataGrid.RowStyle><Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}"><Setter Property="DetailsVisibility" Value="{Binding IsExpanded, Converter={StaticResource BoolToVisibility}}" /></Style></DataGrid.RowStyle>
                   <!-- A recycled chronological row can keep its old DetailsPresenter content
@@ -192,6 +199,11 @@
                   </StackPanel></Border></DataTemplate></DataGrid.RowDetailsTemplate>
                   <DataGrid.Columns><DataGridTemplateColumn x:Name="TraceExpandColumn" Header="" Width="36" CanUserResize="False"><DataGridTemplateColumn.CellTemplate><DataTemplate><ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay}" Click="TraceToggle_Click" Width="32" Height="27" Padding="0" Cursor="Hand" ToolTip="展开或折叠报文信号" AutomationProperties.Name="展开或折叠报文信号"><ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="HitArea" Background="Transparent" CornerRadius="4"><TextBlock x:Name="Triangle" Text="▶" FontSize="11" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Triangle" Property="Text" Value="▼" /></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="HitArea" Property="Background" Value="{StaticResource Hover}" /></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="CH" Binding="{Binding Channel}" Width="48" MinWidth="48" /><DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="95" MinWidth="95" /><DataGridTextColumn Header="报文" Binding="{Binding Name}" Width="*" MinWidth="105" /><DataGridTextColumn x:Name="TimeColumn" Header="时间 / s" Binding="{Binding Time}" Width="112" MinWidth="84" /><DataGridTextColumn Header="方向" Binding="{Binding Direction}" Width="55" MinWidth="55" /><DataGridTextColumn Header="类型" Binding="{Binding Kind}" Width="65" MinWidth="65" /><DataGridTextColumn Header="LEN" Binding="{Binding Length}" Width="47" MinWidth="47" /><DataGridTextColumn Header="DATA" Binding="{Binding Data}" Width="220" MinWidth="75" /></DataGrid.Columns>
                 </DataGrid>
+                <ScrollBar x:Name="TraceScroll" HorizontalAlignment="Right" Width="14" Margin="0,30,0,0" Visibility="Collapsed" Scroll="TraceScroll_Scroll" PreviewMouseWheel="SmoothScroll_PreviewMouseWheel" AutomationProperties.Name="逐帧滚动">
+                  <ScrollBar.Resources>
+                    <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">48</sys:Double>
+                  </ScrollBar.Resources>
+                </ScrollBar>
                 <GridSplitter x:Name="TraceSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Center" ResizeDirection="Columns" />
                 <DataGrid x:Name="DecodedGrid" Grid.Column="2" SelectionMode="Extended" SelectionUnit="FullRow" VirtualizingPanel.ScrollUnit="Pixel" PreviewMouseWheel="SmoothScroll_PreviewMouseWheel" PreviewMouseLeftButtonDown="TraceDrag_MouseDown" PreviewMouseMove="TraceDrag_MouseMove" PreviewMouseLeftButtonUp="TraceDrag_MouseUp" MouseDoubleClick="Decoded_DoubleClick"><DataGrid.Columns><DataGridTextColumn Header="信号" Binding="{Binding Name}" Width="*" /><DataGridTextColumn Header="物理值 / 枚举" Binding="{Binding Value}" Width="1.3*" /></DataGrid.Columns></DataGrid>
                 </Grid>
@@ -208,15 +220,11 @@
                 <ComboBox x:Name="LayoutPicker" SelectedIndex="0" SelectionChanged="LayoutPicker_Changed" Width="90" Margin="0,0,9,0" VerticalAlignment="Center" ToolTip="切换曲线布局">
                   <ComboBoxItem Content="叠加显示"/><ComboBoxItem Content="分层显示"/><ComboBoxItem Content="独立小窗"/>
                 </ComboBox>
-                <Button x:Name="GraphPlay" Visibility="Collapsed" Style="{StaticResource Tool}" Content="▶" Click="Play_Click" ToolTip="播放 / 暂停同步日志"/>
                 <ToggleButton x:Name="MeasureButton" IsChecked="True" Style="{StaticResource ToolToggle}" Click="Measure_Click" ToolTip="显示或隐藏测量游标 Y1">
                   <Path Style="{StaticResource ToolIcon}" Data="M10,2 V18 M2,10 H7 L4,7 M7,10 L4,13 M18,10 H13 L16,7 M13,10 L16,13"/>
                 </ToggleButton>
-                <Button x:Name="Y2Button" Width="78" Style="{StaticResource Tool}" Click="ToggleY2_Click" ToolTip="差值游标 Y1 / Y2 · 显示 Δt 和 ΔY">
-                  <StackPanel Orientation="Horizontal">
-                    <Path Style="{StaticResource ToolIcon}" Stroke="{StaticResource SecondCursor}" Data="M3,2 V18 M17,2 V18 M6,10 H14 M9,7 L6,10 L9,13 M11,7 L14,10 L11,13"/>
-                    <TextBlock Margin="4,0,0,0" Text="双游标" VerticalAlignment="Center"/>
-                  </StackPanel>
+                <Button x:Name="Y2Button" Style="{StaticResource Tool}" Click="ToggleY2_Click" ToolTip="开启双游标，测量 Δt 和 ΔY">
+                  <Path Style="{StaticResource ToolIcon}" Stroke="{StaticResource SecondCursor}" Data="M3,2 V18 M17,2 V18 M6,10 H14 M9,7 L6,10 L9,13 M11,7 L14,10 L11,13"/>
                 </Button>
                 <Button x:Name="LocateCursorsButton" Style="{StaticResource Tool}" Click="LocateCursors_Click" ToolTip="定位 Y1 / Y2">
                   <Path Style="{StaticResource ToolIcon}" Data="M16,10 A6,6 0 1 1 4,10 A6,6 0 1 1 16,10 M10,1 V6 M10,14 V19 M1,10 H6 M14,10 H19"/>
@@ -332,7 +340,7 @@
               </StackPanel>
               <Grid Grid.Row="2">
                 <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="224" MinWidth="174" MaxWidth="500"/>
+                  <ColumnDefinition Width="256" MinWidth="190" MaxWidth="500"/>
                   <ColumnDefinition Width="6"/>
                   <ColumnDefinition/>
                 </Grid.ColumnDefinitions>
@@ -353,46 +361,49 @@
                     <ListBox x:Name="SignalList" Grid.Row="2" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True" PreviewMouseWheel="SmoothScroll_PreviewMouseWheel">
                       <ListBox.ItemTemplate>
                         <DataTemplate>
-                          <DockPanel>
-                            <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" VerticalAlignment="Top" Click="SignalCheck_Click" AutomationProperties.Name="{Binding Name}"/>
-                            <StackPanel Margin="4,0,0,0">
-                              <DockPanel>
-                                <Border Width="13" Height="3" CornerRadius="1.5" Margin="0,0,6,0" Background="{Binding Color}"/>
-                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Subtitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                              </DockPanel>
-                              <TextBlock Text="{Binding Subtitle}" ToolTip="{Binding Subtitle}" Foreground="{StaticResource Muted}" FontSize="10.5" TextTrimming="CharacterEllipsis">
-                                <TextBlock.Style>
-                                  <Style TargetType="TextBlock">
-                                    <Style.Triggers>
-                                      <DataTrigger Binding="{Binding IsChecked,ElementName=OnlySelected}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-                                    </Style.Triggers>
-                                  </Style>
-                                </TextBlock.Style>
-                              </TextBlock>
-                              <TextBlock Visibility="{Binding ShowReadout, Converter={StaticResource BoolToVisibility}}" FontFamily="Consolas" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Current}">
-                                <TextBlock.Style>
-                                  <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{StaticResource FirstCursor}"/>
-                                    <Setter Property="Text" Value="{Binding Current, StringFormat='Y1  {0}'}"/>
-                                    <Style.Triggers>
-                                      <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions>
-                                          <Condition Binding="{Binding IsChecked,ElementName=OnlySelected}" Value="True"/>
-                                          <Condition Binding="{Binding HasSecondaryCursor}" Value="False"/>
-                                        </MultiDataTrigger.Conditions>
-                                        <Setter Property="Text" Value="{Binding Current}"/>
-                                        <Setter Property="FontSize" Value="17"/>
-                                        <Setter Property="Foreground" Value="{StaticResource Text}"/>
-                                      </MultiDataTrigger>
-                                    </Style.Triggers>
-                                  </Style>
-                                </TextBlock.Style>
-                              </TextBlock>
-                              <TextBlock Visibility="{Binding HasSecondaryCursor, Converter={StaticResource BoolToVisibility}}" Foreground="{StaticResource SecondCursor}" FontFamily="Consolas" FontSize="12.5" ToolTip="{Binding SecondaryCurrent}" TextTrimming="CharacterEllipsis" Text="{Binding SecondaryCurrent, StringFormat='Y2  {0}'}"/>
-                              <TextBlock Visibility="{Binding HasSecondaryCursor, Converter={StaticResource BoolToVisibility}}" Foreground="{StaticResource Text}" FontFamily="Consolas" FontSize="12" Text="{Binding Difference, StringFormat='ΔY  {0}'}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Foreground="{StaticResource SecondCursor}" FontSize="10" Text="{Binding OffsetLabel}" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                          <Grid>
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto" MaxWidth="114"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" Click="SignalCheck_Click" AutomationProperties.Name="{Binding Name}"/>
+                            <DockPanel Grid.Column="1" Margin="4,0,6,0" VerticalAlignment="Center">
+                              <Border Width="12" Height="3" CornerRadius="1.5" Margin="0,0,6,0" Background="{Binding Color}"/>
+                              <TextBlock Text="{Binding Name}" ToolTip="{Binding Description}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Margin="4,1,5,0" ToolTip="{Binding Subtitle}" Foreground="{StaticResource Muted}" FontSize="10.5" TextTrimming="CharacterEllipsis">
+                              <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                  <Setter Property="Grid.ColumnSpan" Value="2"/>
+                                  <Setter Property="Text" Value="{Binding Subtitle}"/>
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsChecked, ElementName=OnlySelected}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding HasSecondaryCursor}" Value="True"><Setter Property="Grid.ColumnSpan" Value="1"/><Setter Property="Text" Value="{Binding SourceLabel}"/></DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Grid.Column="2" Visibility="{Binding ShowReadout, Converter={StaticResource BoolToVisibility}}" FontFamily="Consolas" TextAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Current}">
+                              <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                  <Setter Property="Text" Value="{Binding Current}"/>
+                                  <Setter Property="FontSize" Value="14"/>
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasSecondaryCursor}" Value="True">
+                                      <Setter Property="Foreground" Value="{StaticResource FirstCursor}"/>
+                                      <Setter Property="Text" Value="{Binding Current, StringFormat='Y1  {0}'}"/>
+                                      <Setter Property="FontSize" Value="12.5"/>
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </TextBlock.Style>
+                            </TextBlock>
+                            <StackPanel Grid.Column="2" Grid.Row="1" Visibility="{Binding HasSecondaryCursor, Converter={StaticResource BoolToVisibility}}" TextElement.FontFamily="Consolas" TextBlock.TextAlignment="Right">
+                              <TextBlock Foreground="{StaticResource SecondCursor}" ToolTip="{Binding SecondaryCurrent}" TextTrimming="CharacterEllipsis" Text="{Binding SecondaryCurrent, StringFormat='Y2  {0}'}"/>
+                              <TextBlock Text="{Binding Difference, StringFormat='ΔY  {0}'}" ToolTip="{Binding Difference}" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
-                          </DockPanel>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Foreground="{StaticResource SecondCursor}" FontSize="10" Text="{Binding OffsetLabel}" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                          </Grid>
                         </DataTemplate>
                       </ListBox.ItemTemplate>
                     </ListBox>
@@ -418,22 +429,16 @@
               <Path Stroke="{StaticResource SecondCursor}" StrokeThickness="2.3" Data="M0,55 C118,55 130,95 189,43 C263,-32 277,128 338,68 C370,35 409,55 480,55"/>
             </Grid>
             <TextBlock Text="打开 CAN 日志" FontSize="25" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="WelcomeHint" Text="拖入 ASC、BLF 或 DBC 文件，也可以一起拖入" FontSize="14" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,12,0,24"/>
-            <StackPanel x:Name="WelcomeActions" HorizontalAlignment="Center" Orientation="Horizontal">
-              <Button Style="{StaticResource Primary}" Click="OpenLog_Click" Padding="18,10" Content="打开 ASC / BLF" ToolTip="Ctrl+O"/>
-              <Button Click="OpenDbc_Click" Padding="18,10" Content="加载 DBC" ToolTip="Ctrl+D"/>
-              <Button Click="Demo_Click" Padding="18,10" Content="演示数据" Margin="0"/>
+            <StackPanel x:Name="WelcomeActions" Margin="0,24,0,0" HorizontalAlignment="Center" Orientation="Horizontal">
+              <Button Style="{StaticResource Primary}" Click="OpenLog_Click" MinWidth="98" Padding="18,10" Content="新日志" ToolTip="打开 ASC / BLF · Ctrl+O"/>
+              <Button x:Name="ResumeButton" Click="Resume_Click" Padding="18,10" Content="继续上个日志" ToolTipService.ShowOnDisabled="True"/>
+              <Button x:Name="WelcomeDbc" Click="OpenDbc_Click" MinWidth="98" Padding="18,10" Content="加载 DBC" Margin="0"/>
             </StackPanel>
           </StackPanel>
         </Grid>
       </Grid>
       <Border x:Name="Transport" Grid.Row="2" Background="{StaticResource Soft}" Height="51" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
         <DockPanel Margin="15,0">
-                <StackPanel x:Name="TracePages" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="10,0,0,0">
-                  <Button Style="{StaticResource Tool}" Content="◀" Tag="-1" Click="TracePage_Click" ToolTip="上一页"/>
-                  <TextBlock x:Name="PageLabel" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
-                  <Button Style="{StaticResource Tool}" Content="▶" Tag="1" Click="TracePage_Click" ToolTip="下一页"/>
-                </StackPanel>
           <Button x:Name="PlayButton" Style="{StaticResource Primary}" Content="▶" Height="32" Width="34" Padding="0" Margin="0,0,12,0" Click="Play_Click" ToolTip="播放 / 暂停（1×）"/>
           <TextBox x:Name="CursorInput" Width="114" FontFamily="Consolas" FontSize="13" Height="30" Margin="0,0,16,0" KeyDown="CursorInput_KeyDown" LostKeyboardFocus="CursorInput_LostFocus" ToolTip="输入秒数或 时:分:秒（如 24:00:00），回车定位"/>
           <Grid VerticalAlignment="Center">
@@ -449,10 +454,10 @@
       </Border>
       <Border Grid.Row="3" Background="{StaticResource Panel}" CornerRadius="0,0,10,10">
         <DockPanel Margin="15,0">
-          <TextBlock DockPanel.Dock="Right" Text="鸢尾夜   ·   2.0" FontSize="11" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+          <TextBlock DockPanel.Dock="Right" Text="2.0" FontSize="11" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
           <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="取消" Visibility="Collapsed" Click="Cancel_Click" Padding="6,1" FontSize="11"/>
           <ProgressBar x:Name="LoadProgress" DockPanel.Dock="Right" Width="130" Height="5" Foreground="{StaticResource Mint}" Minimum="0" Maximum="1" Visibility="Collapsed" Margin="0,0,12,0"/>
-          <TextBlock x:Name="StatusLabel" Text="就绪  ·  本地离线解析" Foreground="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="StatusLabel" Text="就绪" Foreground="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
       </Border>
     </Grid>

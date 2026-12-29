@@ -9,15 +9,12 @@ namespace MessageReader.App;
 public partial class MainWindow
 {
     private const string MessageDragFormat = "MessageReader.TraceMessage";
-    private const int PageSize = 512;
     private sealed record TraceRule(string Key, string Label);
     private readonly ObservableCollection<TraceRule> stopRules = [], passRules = [];
     private readonly HashSet<int> hiddenChannels = [];
-    private IReadOnlyList<CanFrame>? chronologicalFrames;
+    private ChronologicalRows? chronologicalRows;
     private List<IReadOnlyList<CanFrame>>? presetGroups;
     private readonly List<(IReadOnlyList<CanFrame> Group, CanFrame Identity, TraceRow Row)> fixedRows = [];
-    private int? requestedIndex;
-    private int tracePage = -1;
     private double? clearedThrough;
     private bool refreshingTrace;
     private bool Chronological => ChronoToggle.IsChecked == true;
@@ -29,7 +26,7 @@ public partial class MainWindow
         detailWidths.Clear();
         defaultDetailWidth = null;
         presetGroups = null;
-        chronologicalFrames = null;
+        chronologicalRows = null;
         clearedThrough = null;
         RestoreTraceButton.Visibility = Visibility.Collapsed;
         expandedTraceKeys.Clear();
@@ -58,15 +55,15 @@ public partial class MainWindow
 
     private void TraceMode_Click(object sender, RoutedEventArgs e)
     {
-        TracePages.Visibility = Chronological ? Visibility.Visible : Visibility.Collapsed;
+        StopScrolling();
         TraceGrid.CanUserSortColumns = !Chronological;
-        if (Chronological)
+        if (Chronological && TraceGrid.Items.SortDescriptions.Count > 0)
         {
             TraceGrid.Items.SortDescriptions.Clear();
             foreach (var col in TraceGrid.Columns) col.SortDirection = null;
         }
         TimeColumn.Header = RelativeTime ? "Δt / s" : "时间 / s";
-        chronologicalFrames = null;
+        chronologicalRows = null;
         RefreshTrace();
     }
 
@@ -76,7 +73,7 @@ public partial class MainWindow
         hiddenChannels.Clear();
         foreach (var option in ChannelOptions.Items.OfType<CheckBox>())
             if (option.IsChecked != true) hiddenChannels.Add((int)option.Tag);
-        chronologicalFrames = null;
+        chronologicalRows = null;
         RefreshTrace();
     }
 
@@ -103,8 +100,8 @@ public partial class MainWindow
 
     private void Rule_Drop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(MessageDragFormat) is not string key) return;
-        if (traceRows.FirstOrDefault(r => r.Key == key) is { } row) AddTraceRule((FrameworkElement)sender, row);
+        if (e.Data.GetData(MessageDragFormat) is not TraceRow row) return;
+        AddTraceRule((FrameworkElement)sender, row);
         e.Handled = true;
     }
 
@@ -166,13 +163,8 @@ public partial class MainWindow
         return presetGroups;
     }
 
-    private TraceRow CreateTraceRow(CanFrame identity, int index = -1)
-    {
-        var row = new TraceRow(identity.Key, identity.Channel, identity.IdText,
-            recording!.Database.Find(identity)?.Name ?? "未匹配 DBC", index);
-        row.IsExpanded = isTraceMerged && expandedTraceKeys.Contains(row.ExpansionKey);
-        return row;
-    }
+    private TraceRow CreateTraceRow(CanFrame identity) =>
+        new(identity.Key, identity.Channel, identity.IdText, recording!.Database.Find(identity)?.Name ?? "未匹配 DBC");
 
     private void RefreshFixedRows(bool cursorOnly)
     {
@@ -183,7 +175,10 @@ public partial class MainWindow
             foreach (var group in PresetGroups())
             {
                 var identity = group[0];
-                if (AcceptIdentity(identity)) fixedRows.Add((group, identity, CreateTraceRow(identity)));
+                if (!AcceptIdentity(identity)) continue;
+                var row = CreateTraceRow(identity);
+                row.IsExpanded = isTraceMerged && expandedTraceKeys.Contains(row.Key);
+                fixedRows.Add((group, identity, row));
             }
         }
         bool relative = RelativeTime;
@@ -223,10 +218,21 @@ public partial class MainWindow
         refreshingTrace = true;
         try
         {
-            if (!cursorOnly) TraceModeLabel.Text = (Chronological ? "逐帧" : "固定行") + (RelativeTime ? " · 相对时间" : " · 绝对时间");
-            if (recording == null) { traceRows.Clear(); PageLabel.Text = "0 / 0"; UpdateDecoded(); return; }
-            if (Chronological) RefreshChronological();
-            else RefreshFixedRows(cursorOnly);
+            if (!cursorOnly)
+            {
+                ChronoToggle.ToolTip = Chronological ? "逐帧已开启，点击按报文 ID 固定行" : "当前按报文 ID 固定行，点击逐帧显示";
+                DeltaToggle.ToolTip = RelativeTime
+                    ? $"相对时间 · {(Chronological ? "与上一帧的时间差" : "同一 ID 的周期")}，点击切换为绝对时间"
+                    : "绝对时间 · 日志时间戳，点击切换为相对时间";
+                FilterActive.ToolTip = FilterActive.IsChecked == true ? "分析过滤已开启，点击旁路规则" : "分析过滤已旁路，点击启用规则";
+            }
+            if (recording == null || !Chronological)
+            {
+                if (TraceGrid.ItemsSource != traceRows) BindTraceRows(null);
+                if (recording == null) traceRows.Clear();
+                else RefreshFixedRows(cursorOnly);
+            }
+            else RefreshChronological();
             UpdateDecoded();
         }
         finally { refreshingTrace = false; }
@@ -234,49 +240,25 @@ public partial class MainWindow
 
     private void RefreshChronological()
     {
-        // Index the filtered recording once. Decode and format only the active page.
-        if (chronologicalFrames == null)
+        if (chronologicalRows == null)
         {
             var keys = recording!.MessageFrames.Select(g => g[0]).Where(AcceptIdentity)
                 .Select(f => (f.Channel, f.Id, f.Extended)).ToHashSet();
             var include = FramePredicate();
             bool all = keys.Count == recording.MessageFrames.Count;
-            chronologicalFrames = all && include == null && !clearedThrough.HasValue ? recording.Log.Frames :
+            var frames = all && include == null && !clearedThrough.HasValue ? recording.Log.Frames :
                 recording.TraceFrames(f => (all || keys.Contains((f.Channel, f.Id, f.Extended))) && (include == null || include(f)), clearedThrough);
-            expandedTraceKeys.RemoveWhere(key => key.Contains('#'));
-            tracePage = -1;
+            chronologicalRows = new ChronologicalRows(this, frames, RelativeTime);
         }
-        int index = requestedIndex ?? Recording.FrameIndexAt(chronologicalFrames, Chart.CursorTime);
-        int page = Math.Max(0, index) / PageSize;
-        if (page != tracePage)
+        int index = chronologicalRows.IndexAt(Chart.CursorTime);
+        if (chronologicalRows.MoveNear(Math.Max(index, 0)) || TraceGrid.ItemsSource != chronologicalRows.Rows)
         {
-            traceRows.Clear();
-            for (int i = page * PageSize; i < Math.Min((page + 1L) * PageSize, chronologicalFrames.Count); i++)
-            {
-                var frame = chronologicalFrames[i];
-                var row = CreateTraceRow(frame, i);
-                row.Update(frame, frame, i, RelativeTime ? i == 0 ? null : frame.Time - chronologicalFrames[i - 1].Time : frame.Time);
-                if (row.IsExpanded) row.Decoded = DecodeRows(frame);
-                traceRows.Add(row);
-            }
-            tracePage = page;
-            PageLabel.Text = chronologicalFrames.Count == 0 ? "0 / 0" : $"{page + 1} / {(chronologicalFrames.Count - 1) / PageSize + 1}";
+            StopScrolling();
+            BindTraceRows(chronologicalRows);
         }
-        TraceGrid.SelectedIndex = index < 0 ? -1 : index % PageSize;
-        if (index >= 0) TraceGrid.ScrollIntoView(traceRows[index % PageSize]);
-    }
-
-    private void TracePage_Click(object sender, RoutedEventArgs e)
-    {
-        if (chronologicalFrames is not { Count: > 0 }) return;
-        int page = tracePage + (((FrameworkElement)sender).Tag as string == "-1" ? -1 : 1);
-        int index = page * PageSize;
-        if (index < 0 || index >= chronologicalFrames.Count) return;
-        StopPlayback();
-        // A timestamp alone cannot distinguish a burst of frames crossing a page boundary.
-        requestedIndex = index;
-        try { SetCursor(chronologicalFrames[index].Time, true); }
-        finally { requestedIndex = null; }
+        TraceGrid.SelectedItem = chronologicalRows.Selected = chronologicalRows.At(index);
+        if (chronologicalRows.Selected != null) TraceGrid.ScrollIntoView(chronologicalRows.Selected);
+        if (ScrollViewerInside(TraceGrid) is { } viewer) SyncTraceScroll(chronologicalRows, viewer);
     }
 
     private void ClearTrace_Click(object sender, RoutedEventArgs e)

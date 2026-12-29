@@ -8,7 +8,6 @@ namespace MessageReader.App;
 
 public partial class MainWindow
 {
-    private Window? graphicsWindow;
     private GridLength traceSize, graphicSize;
     private bool combinedView = true;
 
@@ -18,52 +17,19 @@ public partial class MainWindow
         int mode = ViewPicker.SelectedIndex;
         UpdateViewMarker();
         AxisPopup.IsOpen = false;
-        GraphPlay.Visibility = mode == 1 ? Visibility.Visible : Visibility.Collapsed;
         if (combinedView) { traceSize = TraceRowHeight.Height; graphicSize = GraphicRowHeight.Height; }
         combinedView = mode == 0;
-        if (graphicsWindow is { } old)
-        {
-            graphicsWindow = null;
-            old.Content = null;
-            PaneGrid.Children.Add(GraphicPanel);
-            old.Close();
-        }
-        TracePanel.Visibility = mode == 3 ? Visibility.Collapsed : Visibility.Visible;
-        GraphicPanel.Visibility = mode == 2 ? Visibility.Collapsed : Visibility.Visible;
+        TracePanel.Visibility = mode == 2 ? Visibility.Collapsed : Visibility.Visible;
+        GraphicPanel.Visibility = mode == 1 ? Visibility.Collapsed : Visibility.Visible;
         PaneSplitter.Visibility = combinedView ? Visibility.Visible : Visibility.Collapsed;
         DividerRow.Height = new GridLength(combinedView ? 13 : 0);
-        TraceRowHeight.MinHeight = mode == 3 ? 0 : 190;
-        GraphicRowHeight.MinHeight = mode is 1 or 2 ? 0 : 200;
-        TraceRowHeight.Height = combinedView ? traceSize : mode == 3 ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        GraphicRowHeight.Height = combinedView ? graphicSize : mode == 3 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        if (mode == 1)
-        {
-            PaneGrid.Children.Remove(GraphicPanel);
-            var window = new Window
-            {
-                Title = "MessageReader · Graphic", Icon = Icon, Owner = this,
-                MinWidth = 900, MinHeight = 340, Width = ActualWidth, Height = Math.Max(420, ActualHeight * .72),
-                FontFamily = FontFamily, FontSize = FontSize, Foreground = Foreground, Background = Background,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = GraphicPanel, AllowDrop = true
-            };
-            graphicsWindow = window;
-            window.PreviewKeyDown += Window_KeyDown;
-            window.PreviewDragOver += Window_DragOver;
-            window.PreviewDrop += Window_Drop;
-            window.Closed += (_, _) =>
-            {
-                if (graphicsWindow != window) return;
-                graphicsWindow = null;
-                window.Content = null;
-                PaneGrid.Children.Add(GraphicPanel);
-                ViewPicker.SelectedIndex = 0;
-            };
-            window.Show();
-        }
-        Chart.SetWindowsVisible(mode != 2);
-        if (mode != 3) Reveal(TracePanel);
-        if (mode != 2) Reveal(GraphicPanel);
+        TraceRowHeight.MinHeight = mode == 2 ? 0 : 190;
+        GraphicRowHeight.MinHeight = mode == 1 ? 0 : 200;
+        TraceRowHeight.Height = combinedView ? traceSize : mode == 2 ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        GraphicRowHeight.Height = combinedView ? graphicSize : mode == 2 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Chart.SetWindowsVisible(mode != 1);
+        if (mode != 2) Reveal(TracePanel);
+        if (mode != 1) Reveal(GraphicPanel);
     }
 
     private void SignalCheck_Click(object sender, RoutedEventArgs e)

@@ -10,7 +10,9 @@ public sealed class SignalItem : INotifyPropertyChanged
     public required SignalSeries Series { get; init; }
     public required Brush Color { get; init; }
     public string Name => Series.Name;
-    public string Subtitle => $"CH {Series.Channel} · {Series.Message}" +
+    public string SourceLabel => $"CH {Series.Channel} · {Series.Message}";
+    public string Description => $"{Name} · {Subtitle}";
+    public string Subtitle => SourceLabel +
         (string.IsNullOrWhiteSpace(Series.Unit) ? "" : $"  [{Series.Unit}]");
     private double offsetX, offsetY;
     public double OffsetX { get => offsetX; set { offsetX = value; Notify(nameof(OffsetLabel)); } }
