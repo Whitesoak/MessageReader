@@ -12,12 +12,17 @@ public enum ChartLayout { Overlay, Stacked, Floating }
 /// <summary>Owns the three presentations of a single selection and shared X viewport.</summary>
 public sealed class ChartWorkspace : Grid, IDisposable
 {
-    private readonly SignalChart overlay = new();
+    private readonly SignalChart overlay = new() { CompactHeader = true };
+    // Retain only the last stack, and only for this recording and selection.
+    private sealed record LayerView(ScrollViewer Scroll, List<SignalItem> Items,
+        Dictionary<string, SignalChart> Charts, Dictionary<string, (TextBox Low, TextBox High)> Editors);
+    private LayerView? layersView;
     private readonly HashSet<Task> pendingReads = [];
     internal Task StopPlotReads()
     {
         overlay.ClearPlots();
         foreach (var chart in individual.Values) chart.ClearPlots();
+        if (layersView != null) foreach (var chart in layersView.Charts.Values) chart.ClearPlots();
         return Task.WhenAll(pendingReads);
     }
     private async void TrackRead(Task read)
@@ -41,7 +46,7 @@ public sealed class ChartWorkspace : Grid, IDisposable
 
     public ChartWorkspace()
     {
-        Background = new SolidColorBrush(Color.FromRgb(20, 23, 29));
+        Background = (Brush)FindResource("Bg");
         Wire(overlay, null); Children.Add(overlay);
     }
     public List<SignalItem> Signals
@@ -53,6 +58,7 @@ public sealed class ChartWorkspace : Grid, IDisposable
             try { foreach (var window in windows.Values.ToArray()) window.Close(); }
             finally { rebuilding = false; }
             windows.Clear(); individual.Clear(); yEditors.Clear();
+            layersView = null;
             signals = value; yRanges.Clear(); Rebuild();
         }
     }
@@ -109,8 +115,7 @@ public sealed class ChartWorkspace : Grid, IDisposable
     public new void InvalidateVisual()
     {
         if (disposed) return;
-        var selected = signals.Where(s => s.Selected && s.IncludedByFilter).ToList();
-        if (!rendered.SequenceEqual(selected)) Rebuild();
+        if (!rendered.SequenceEqual(signals.Where(s => s.Selected && s.IncludedByFilter))) Rebuild();
         Sync(overlay);
         foreach (var chart in individual.Values) Sync(chart);
         base.InvalidateVisual();
@@ -160,6 +165,11 @@ public sealed class ChartWorkspace : Grid, IDisposable
         try
         {
             rendered = signals.Where(s => s.Selected && s.IncludedByFilter).ToList();
+            if (layersView != null && !rendered.SequenceEqual(layersView.Items))
+            {
+                foreach (var old in layersView.Charts.Values) old.ClearPlots();
+                layersView = null;
+            }
             if (layout == ChartLayout.Floating && rendered.Count > 0)
             {
                 var keep = rendered.Select(s => s.Series.Key).ToHashSet();
@@ -173,12 +183,25 @@ public sealed class ChartWorkspace : Grid, IDisposable
                 foreach (var window in windows.Values.ToArray()) window.Close();
                 windows.Clear(); individual.Clear(); yEditors.Clear();
             }
-            if (layout != ChartLayout.Floating) { individual.Clear(); yEditors.Clear(); }
-            Children.Clear();
             overlay.Signals = signals;
             if (layout == ChartLayout.Overlay || rendered.Count == 0)
             {
-                Children.Add(overlay); Sync(overlay); return;
+                if (!Children.Contains(overlay)) { Children.Clear(); Children.Add(overlay); }
+                Sync(overlay); return;
+            }
+            Children.Clear();
+            if (layout == ChartLayout.Stacked && layersView is { } cached)
+            {
+                foreach (var (key, chart) in cached.Charts)
+                {
+                    individual[key] = chart;
+                    yEditors[key] = cached.Editors[key];
+                    var range = yRanges.GetValueOrDefault(key);
+                    SetSignalY(key, range.Low, range.High);
+                    Sync(chart);
+                }
+                Children.Add(cached.Scroll);
+                return;
             }
             var content = new StackPanel();
             var scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -191,12 +214,12 @@ public sealed class ChartWorkspace : Grid, IDisposable
                 {
                     Sync(individual[item.Series.Key]); content.Children.Add(ActivateButton(item, existing)); index++; continue;
                 }
-                var chart = new SignalChart { Signals = [item] }; Wire(chart, item); individual[item.Series.Key] = chart;
+                var chart = new SignalChart { Signals = [item], CompactHeader = layout == ChartLayout.Stacked }; Wire(chart, item); individual[item.Series.Key] = chart;
                 var range = yRanges.GetValueOrDefault(item.Series.Key); chart.YMin = range.Low; chart.YMax = range.High; Sync(chart);
                 var panel = BuildSignalPanel(item, chart);
                 if (layout == ChartLayout.Stacked)
                 {
-                    var border = new Border { Child = panel, CornerRadius = new CornerRadius(7), BorderBrush = new SolidColorBrush(Color.FromRgb(50, 56, 69)), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 3, 3), Height = layerHeights.GetValueOrDefault(item.Series.Key, 205), MinHeight = 140 };
+                    var border = new Border { Child = panel, CornerRadius = new CornerRadius(7), BorderBrush = (Brush)FindResource("Line"), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 3, 3), Height = layerHeights.GetValueOrDefault(item.Series.Key, 205), MinHeight = 140 };
                     layers.Add((item.Series.Key, border));
                     content.Children.Add(border);
                     content.Children.Add(CreateLayerGrip(scroll, layers, layers.Count - 1));
@@ -219,8 +242,10 @@ public sealed class ChartWorkspace : Grid, IDisposable
                     content.Children.Add(ActivateButton(item, window)); index++;
                 }
             }
-            if (layout == ChartLayout.Floating)
-                content.Children.Insert(0, new TextBlock { Text = "每个勾选信号已打开独立小窗；任一小窗的 X 轴变化会同步。\n关闭小窗即取消该信号；点击下方按钮可找回小窗。", Foreground = Brushes.LightSteelBlue, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14) });
+            if (layout == ChartLayout.Stacked)
+                layersView = new(scroll, rendered, new(individual), new(yEditors));
+            else
+                content.Children.Insert(0, new TextBlock { Text = "每个勾选信号已打开独立小窗；任一小窗的 X 轴变化会同步。\n关闭小窗即取消该信号；点击下方按钮可找回小窗。", Foreground = (Brush)FindResource("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14) });
         }
         finally { rebuilding = false; }
     }
@@ -284,27 +309,12 @@ public sealed class ChartWorkspace : Grid, IDisposable
     {
         var panel = new Grid { Background = Background };
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); panel.RowDefinitions.Add(new RowDefinition());
-        var header = new WrapPanel { Margin = new Thickness(8, 5, 6, 3) };
-        header.Children.Add(new TextBlock { Text = $"{item.Name} [{item.Series.Unit}]", Foreground = item.Color, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis });
-        header.Children.Add(new TextBlock { Text = "Y", Foreground = Brushes.LightSteelBlue, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
-        var low = new TextBox { Width = 65, ToolTip = "此信号 Y 最小值，空白自动", FontSize = 10 };
-        var high = new TextBox { Width = 65, ToolTip = "此信号 Y 最大值，空白自动", FontSize = 10, Margin = new Thickness(5, 0, 5, 0) };
-        header.Children.Add(low); header.Children.Add(high); yEditors[item.Series.Key] = (low, high);
-        var range = yRanges.GetValueOrDefault(item.Series.Key); low.Text = range.Low?.ToString("G12", CultureInfo.InvariantCulture) ?? ""; high.Text = range.High?.ToString("G12", CultureInfo.InvariantCulture) ?? "";
-        void Apply()
-        {
-            try
-            {
-                double? Parse(string text) => string.IsNullOrWhiteSpace(text) ? null : double.Parse(text, CultureInfo.InvariantCulture);
-                double? a = Parse(low.Text), b = Parse(high.Text);
-                if (a.HasValue && !double.IsFinite(a.Value) || b.HasValue && !double.IsFinite(b.Value) || a.HasValue && b.HasValue && (!double.IsFinite(b.Value - a.Value) || b.Value - a.Value < 1e-12)) throw new FormatException();
-                SetSignalY(item.Series.Key, a, b);
-            }
-            catch (Exception ex) when (ex is FormatException or OverflowException) { MessageBox.Show(Window.GetWindow(this), "请输入有效的 Y 轴范围，最小值必须小于最大值；空白自动。", "Y 轴范围"); }
-        }
-        var apply = new Button { Content = "应用", Padding = new Thickness(6, 3, 6, 3), FontSize = 10 }; apply.Click += (_, _) => Apply(); header.Children.Add(apply);
-        var fit = new Button { Content = "Y Fit", Padding = new Thickness(6, 3, 6, 3), FontSize = 10 }; fit.Click += (_, _) => SetSignalY(item.Series.Key, null, null); header.Children.Add(fit);
-        low.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Apply(); e.Handled = true; } }; high.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Apply(); e.Handled = true; } };
+        var key = item.Series.Key;
+        var header = new LayerHeader(item, (low, high) => SetSignalY(key, low, high));
+        yEditors[key] = (header.Low, header.High);
+        var range = yRanges.GetValueOrDefault(key);
+        header.Low.Text = range.Low?.ToString("G12", CultureInfo.InvariantCulture) ?? "";
+        header.High.Text = range.High?.ToString("G12", CultureInfo.InvariantCulture) ?? "";
         panel.Children.Add(header); Grid.SetRow(chart, 1); panel.Children.Add(chart); return panel;
     }
     public FrameworkElement CreateExportVisual()

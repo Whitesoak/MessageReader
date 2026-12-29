@@ -1,10 +1,39 @@
 ﻿using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace MessageReader.App;
 
 public partial class App : Application
 {
+    private void ButtonHover(object sender, MouseEventArgs e)
+    {
+        if (sender is not Button button || button.Template?.FindName("Hover", button) is not Border hover) return;
+        var value = button.IsMouseOver ? .095 : 0;
+        var current = hover.Opacity;
+        hover.BeginAnimation(UIElement.OpacityProperty, null);
+        hover.Opacity = value;
+        if (MainWindow is MainWindow { Animate: true })
+            hover.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(current, value, TimeSpan.FromMilliseconds(95)) { FillBehavior = FillBehavior.Stop });
+    }
+
+    private void ButtonPress(object sender, MouseEventArgs e)
+    {
+        if (sender is not Button button || button.Template?.FindName("ButtonFace", button) is not Grid face) return;
+        double end = button.IsMouseCaptured && MainWindow is MainWindow { Animate: true } ? .965 : 1;
+        var scale = new ScaleTransform(end, end);
+        if (MainWindow is MainWindow { Animate: true } && face.RenderTransform is ScaleTransform previous)
+        {
+            var animation = new DoubleAnimation(previous.ScaleX, end, TimeSpan.FromMilliseconds(80)) { FillBehavior = FillBehavior.Stop };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
+        }
+        face.RenderTransform = scale;
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e); _ = CleanupSetup();
@@ -14,7 +43,10 @@ public partial class App : Application
         {
             try
             {
+                main.UpdateLayout();
+                main.SaveScreenshot(Path.Combine(AppContext.BaseDirectory, "smoke-start.png"));
                 await main.OpenPaths(Path.Combine(AppContext.BaseDirectory, "samples", "demo.asc"), Path.Combine(AppContext.BaseDirectory, "samples", "demo.dbc"));
+                await main.VerifyIrisAsync();
                 main.SelectDemoSignals(); main.VerifyUi(); main.UpdateLayout();
                 await main.VerifyTraceLayoutAsync();
                 await main.VerifyWorkspaceAsync();
@@ -33,7 +65,8 @@ public partial class App : Application
         else if (e.Args.Length > 0)
             main.Loaded += async (_, _) => await main.OpenPaths(e.Args.FirstOrDefault(p => p.EndsWith(".asc", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".blf", StringComparison.OrdinalIgnoreCase)), e.Args.FirstOrDefault(p => p.EndsWith(".dbc", StringComparison.OrdinalIgnoreCase)));
         main.Show();
-        if (!e.Args.Contains("--smoke")) _ = main.CheckRelease();
+        if (!e.Args.Contains("--smoke"))
+            _ = Dispatcher.InvokeAsync(() => main.CheckRelease(), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
     private static async Task CleanupSetup()
     {

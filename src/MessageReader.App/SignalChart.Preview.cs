@@ -21,6 +21,8 @@ public sealed partial class SignalChart
 
     internal void ClearPlots()
     {
+        waveform = null;
+        drawnSignals = [];
         foreach (var entry in plots.Values) entry.Pending?.Cancel();
         plots.Clear();
     }
@@ -62,6 +64,7 @@ public sealed partial class SignalChart
             finally { readers.Release(); }
             if (token.IsCancellationRequested || plots.GetValueOrDefault(series) != entry) return;
             entry.Points = exact;
+            waveform = null;
             InvalidateVisual();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

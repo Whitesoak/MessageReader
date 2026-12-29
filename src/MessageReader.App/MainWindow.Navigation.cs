@@ -63,7 +63,9 @@ public partial class MainWindow
     {
         if (Chart == null || LayoutPicker == null) return;
         Chart.Layout = (ChartLayout)Math.Max(0, LayoutPicker.SelectedIndex);
+        Reveal(Chart);
         bool combined = Chart.Layout == ChartLayout.Overlay;
+        AxisHelp.Text = combined ? "数值轴  /  Y" : "数值轴  /  在各图框单独调整";
         YMinInput.IsEnabled = YMaxInput.IsEnabled = combined;
         string hint = combined ? "Y 轴范围，留空自动" : "每个信号的 Y 轴在各自图框顶部调整";
         YMinInput.ToolTip = YMaxInput.ToolTip = hint;
@@ -129,7 +131,7 @@ public partial class MainWindow
     private void AddSignals(IEnumerable<string> keys)
     {
         var chosen = keys.ToHashSet(StringComparer.Ordinal);
-        foreach (var signal in signals) if (chosen.Contains(signal.Series.Key)) signal.Selected = true;
+        SetSignalSelection(signals.Where(signal => chosen.Contains(signal.Series.Key)), true);
         var added = signals.FirstOrDefault(s => chosen.Contains(s.Series.Key));
         if (added == null) return;
         if (signals.Any(s => chosen.Contains(s.Series.Key) && !s.IncludedByFilter)) ClearSignalFilter();

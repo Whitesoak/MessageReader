@@ -32,7 +32,7 @@ public partial class MainWindow : Window
     private readonly Stopwatch playbackClock = new();
     private double playbackStart;
     private bool updating;
-    private static readonly string[] Palette = ["#58A6FF", "#56D6A0", "#F4C46A", "#C499FF", "#FF879C", "#58D6E7", "#E8A56E", "#D8DF80"];
+    private static readonly string[] Palette = ["#86B8FF", "#58DDBD", "#FFA363", "#C7A0FF", "#FF8BA7", "#64D9EB", "#F6CA70", "#C8DF83"];
     public string SmokeStatus => $"OK v{ReleaseInfo.Current} frames={recording?.Log.Frames.Count} signals={signals.Count} selected={signals.Count(s => s.Selected)} trace={traceRows.Count} extended-ui={(linkedUiVerified ? "passed" : "not run")} axis-cursors={(chartGesturesVerified ? "passed" : "not run")} signal-filter={(signalFilterVerified ? "passed" : "not run")} range-select={(rangeSelectionVerified ? "passed" : "not run")} cursor-readout={(cursorReadoutVerified ? "passed" : "not run")}";
     public void VerifyUi()
     {
@@ -54,6 +54,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        UpdatePresentation();
+        Loaded += (_, _) => Reveal(WelcomeBody, 7);
         InitializeTraceResize();
         StopRules.ItemsSource = stopRules;
         PassRules.ItemsSource = passRules;
@@ -75,7 +77,7 @@ public partial class MainWindow : Window
             SetCursor(Math.Min(t, recording.Log.End), true);
             if (t >= recording.Log.End) StopPlayback();
         };
-        Closing += (_, _) => { graphicsWindow = null; loading?.Cancel(); StopPlayback(); Chart.Dispose(); };
+        Closing += (_, _) => { graphicsWindow = null; loading?.Cancel(); StopScrolling(); StopPlayback(); Chart.Dispose(); };
         Closed += (_, _) => ReleaseLog(recording?.Log);
     }
     private async void ReleaseLog(LogData? log)
@@ -106,7 +108,7 @@ public partial class MainWindow : Window
     {
         if (loading != null) return;
         using var cts = new CancellationTokenSource(); loading = cts;
-        StopPlayback(); SetBusy(true); StatusLabel.Text = "正在读取文件…";
+        StopScrolling(); StopPlayback(); SetBusy(true); StatusLabel.Text = "正在读取文件…";
         LogData? pending = null;
         try
         {
@@ -133,6 +135,8 @@ public partial class MainWindow : Window
             recording = result.Recording; logPath = newLogPath; dbcPaths = newDbcPaths;
             pending = null;
             if (existing?.Log != recording?.Log) ReleaseLog(existing?.Log);
+            OnlySelected.IsChecked = false;
+            UpdatePresentation();
             Rebuild(); RebuildMessageFilters(result.Database); RefreshSignalFilter();
             FileLabel.Text = (logPath == null ? "未打开日志" : Path.GetFileName(logPath)) + "   /   " + (dbcPaths.Length == 0 ? "未加载 DBC · 显示原始报文" : string.Join(", ", dbcPaths.Select(Path.GetFileName)));
             FileLabel.ToolTip = (logPath ?? "") + "\n" + string.Join("\n", dbcPaths);
@@ -161,7 +165,7 @@ public partial class MainWindow : Window
     }
     private void SetBusy(bool busy)
     {
-        OpenLogButton.IsEnabled = OpenDbcButton.IsEnabled = DemoButton.IsEnabled = !busy;
+        WelcomeActions.IsEnabled = OpenLogButton.IsEnabled = OpenDbcButton.IsEnabled = DemoButton.IsEnabled = !busy;
         LoadProgress.Value = 0; LoadProgress.Visibility = CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
     }
     private void Cancel_Click(object sender, RoutedEventArgs e) => loading?.Cancel();
@@ -192,12 +196,26 @@ public partial class MainWindow : Window
     }
     private void SelectionChanged()
     {
-        if (Chart == null) return;
+        if (Chart == null || refreshingSignalFilter) return;
+        if (OnlySelected.IsChecked == true && !signals.Any(s => s.Selected)) OnlySelected.IsChecked = false;
         RefreshSignalFilter();
     }
     private void SignalSearch_Changed(object sender, TextChangedEventArgs e) { signalView?.Refresh(); ScrollToFirstFilteredSignal(); }
     private void TraceSearch_Changed(object sender, TextChangedEventArgs e) { chronologicalFrames = null; if (TraceGrid != null) RefreshTrace(); }
-    private void ClearSignals_Click(object sender, RoutedEventArgs e) { foreach (var item in signals) item.Selected = false; }
+    private void ClearSignals_Click(object sender, RoutedEventArgs e)
+    {
+        OnlySelected.IsChecked = false;
+        SetSignalSelection(signals, false);
+    }
+
+    private void SetSignalSelection(IEnumerable<SignalItem> items, bool selected)
+    {
+        // One refresh for a whole drag selection, including in stacked mode.
+        refreshingSignalFilter = true;
+        try { foreach (var signal in items) signal.Selected = selected; }
+        finally { refreshingSignalFilter = false; }
+        RefreshSignalFilter();
+    }
     private void Timeline_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (updating || Chart == null) return;
@@ -258,7 +276,7 @@ public partial class MainWindow : Window
         playbackStart = Timeline.Value; playbackClock.Restart(); playback.Start(); GraphPlay.Content = PlayButton.Content = "Ⅱ";
     }
     private void StopPlayback() { playback.Stop(); playbackClock.Stop(); if (PlayButton != null) GraphPlay.Content = PlayButton.Content = "▶"; }
-    private void Fit_Click(object sender, RoutedEventArgs e) => Fit();
+    private void Fit_Click(object sender, RoutedEventArgs e) { Fit(); AxisPopup.IsOpen = false; }
     private void Fit()
     {
         foreach (var signal in signals.Where(s => s.OffsetX != 0 || s.OffsetY != 0)) signal.ResetOffsets();
@@ -289,18 +307,34 @@ public partial class MainWindow : Window
             if (Chart.Layout == ChartLayout.Overlay) { Chart.YMin = y0; Chart.YMax = y1; }
             ApplySharedViewport();
             Chart.InvalidateVisual();
+            AxisPopup.IsOpen = false;
         }
         catch (FormatException ex) { MessageBox.Show(this, ex.Message, "轴范围无效", MessageBoxButton.OK, MessageBoxImage.Information); }
     }
     private async void Demo_Click(object sender, RoutedEventArgs e)
     {
+        if (loading != null) return;
         string directory = Path.Combine(AppContext.BaseDirectory, "samples");
+        var previous = recording;
         await OpenPaths(Path.Combine(directory, "demo.asc"), Path.Combine(directory, "demo.dbc"));
-        if (recording != null) SelectDemoSignals();
+        if (recording != null && recording != previous) ShowDemo(previous == null);
+    }
+    private void ShowDemo(bool firstOpen)
+    {
+        if (firstOpen)
+        {
+            TraceLayoutPicker.SelectedIndex = 0;
+            ChronoToggle.IsChecked = true;
+            TraceMode_Click(ChronoToggle, new RoutedEventArgs());
+        }
+        SignalSearch.Clear();
+        SelectDemoSignals();
+        OnlySelected.IsChecked = true;
+        OnlySelected_Click(OnlySelected, new RoutedEventArgs());
     }
     public void SelectDemoSignals()
     {
-        foreach (var signal in signals.Where(s => s.Name is "PackVoltage" or "PackCurrent" or "SOC")) signal.Selected = true;
+        SetSignalSelection(signals.Where(s => s.Name is "PackVoltage" or "PackCurrent" or "SOC"), true);
         if (recording != null) SetCursor(recording.Log.Start + (recording.Log.End - recording.Log.Start) * .42);
     }
     private async void Window_Drop(object sender, DragEventArgs e)

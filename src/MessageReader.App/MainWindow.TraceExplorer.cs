@@ -53,6 +53,7 @@ public partial class MainWindow
         PresetPanel.Visibility = presets ? Visibility.Visible : Visibility.Collapsed;
         AnalysisPanel.Visibility = presets ? Visibility.Collapsed : Visibility.Visible;
         ExplorerLabel.Text = presets ? "预定义过滤" : "分析过滤";
+        if (TraceExplorer.IsVisible) Reveal(TraceExplorer);
     }
 
     private void TraceMode_Click(object sender, RoutedEventArgs e)
@@ -222,7 +223,7 @@ public partial class MainWindow
         refreshingTrace = true;
         try
         {
-            TraceModeLabel.Text = (Chronological ? "逐帧" : "固定行") + (RelativeTime ? " · 相对时间" : " · 绝对时间");
+            if (!cursorOnly) TraceModeLabel.Text = (Chronological ? "逐帧" : "固定行") + (RelativeTime ? " · 相对时间" : " · 绝对时间");
             if (recording == null) { traceRows.Clear(); PageLabel.Text = "0 / 0"; UpdateDecoded(); return; }
             if (Chronological) RefreshChronological();
             else RefreshFixedRows(cursorOnly);

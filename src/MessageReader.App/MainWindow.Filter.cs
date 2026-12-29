@@ -18,6 +18,7 @@ public partial class MainWindow
     private static string MessageIdentity(string frameKey) => frameKey[(frameKey.IndexOf(':') + 1)..];
     private bool IsMessageIncluded(string frameKey) => !excludedMessages.Contains(MessageIdentity(frameKey));
     private bool MatchesSignalList(object value) => value is SignalItem item && item.IncludedByFilter &&
+        (OnlySelected.IsChecked != true || item.Selected) &&
         (item.Name + " " + item.Subtitle).Contains(SignalSearch.Text, StringComparison.OrdinalIgnoreCase);
 
     private sealed class MessageFilterItem(string key, string name, string details, bool included, Action changed) : INotifyPropertyChanged
@@ -99,9 +100,10 @@ public partial class MainWindow
             foreach (var item in signals) item.IncludedByFilter = IsMessageIncluded(item.Series.Key[..item.Series.Key.LastIndexOf(':')]);
             signalView?.Refresh();
             int visible = signals.Count(s => s.IncludedByFilter);
-            SignalCountLabel.Text = $"SIGNALS · {visible}/{signals.Count} · 勾选 {signals.Count(s => s.Selected && s.IncludedByFilter)}";
+            SignalCountLabel.Text = $"信号 {visible}  ·  已选 {signals.Count(s => s.Selected && s.IncludedByFilter)}";
+            SignalCountLabel.ToolTip = $"过滤后 {visible} / 全部 {signals.Count}";
             FilterButton.Content = HasMessageFilter ? $"报文过滤 {messageFilters.Count(m => m.Included)}/{messageFilters.Count}" : "报文过滤";
-            FilterButton.Background = new SolidColorBrush(HasMessageFilter ? Color.FromRgb(30, 78, 126) : Color.FromRgb(35, 39, 49));
+            FilterButton.Background = HasMessageFilter ? (Brush)FindResource("Tint") : Brushes.Transparent;
             Chart.InvalidateVisual(); RefreshTrace(); UpdateFilterPreview();
         }
         finally { refreshingSignalFilter = false; }

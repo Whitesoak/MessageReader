@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -129,11 +129,11 @@ public sealed class SetupWindow : Window
         Title = "安装 MessageReader"; Width = 620; Height = 420; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterScreen;
         using (var icon = typeof(SetupWindow).Assembly.GetManifestResourceStream("analysis.png") ?? throw new InvalidDataException("图标资源丢失。"))
             Icon = BitmapFrame.Create(icon, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-        Background = new SolidColorBrush(Color.FromRgb(20, 23, 30)); Foreground = Brushes.White; FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
+        Background = new SolidColorBrush(Color.FromRgb(27, 25, 37)); Foreground = Brushes.White; FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
         var panel = new StackPanel { Margin = new Thickness(30) }; Content = panel;
         var heading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
         heading.Children.Add(new Image { Source = Icon, Width = 36, Height = 36, Margin = new Thickness(0, 0, 12, 0) });
-        heading.Children.Add(new TextBlock { Text = "MessageReader", FontSize = 27, Foreground = new SolidColorBrush(Color.FromRgb(88, 166, 255)), VerticalAlignment = VerticalAlignment.Center });
+        heading.Children.Add(new TextBlock { Text = "MessageReader", FontSize = 27, Foreground = new SolidColorBrush(Color.FromRgb(198, 165, 255)), VerticalAlignment = VerticalAlignment.Center });
         panel.Children.Add(heading);
         panel.Children.Add(new TextBlock { Text = "ASC / BLF · DBC 解码 · Trace + Graphic", FontSize = 14, Margin = new Thickness(0, 0, 0, 13) });
         panel.Children.Add(new TextBlock { Text = "安装到当前用户目录，无需管理员权限。\n已包含 .NET 桌面运行时，可离线使用，无需另外安装环境。", Foreground = Brushes.LightGray, Margin = new Thickness(0, 0, 0, 20) });

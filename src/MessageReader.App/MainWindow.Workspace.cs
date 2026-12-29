@@ -16,6 +16,9 @@ public partial class MainWindow
     {
         if (GraphicPanel == null || ViewPicker.SelectedIndex < 0) return;
         int mode = ViewPicker.SelectedIndex;
+        UpdateViewMarker();
+        AxisPopup.IsOpen = false;
+        GraphPlay.Visibility = mode == 1 ? Visibility.Visible : Visibility.Collapsed;
         if (combinedView) { traceSize = TraceRowHeight.Height; graphicSize = GraphicRowHeight.Height; }
         combinedView = mode == 0;
         if (graphicsWindow is { } old)
@@ -59,6 +62,8 @@ public partial class MainWindow
             window.Show();
         }
         Chart.SetWindowsVisible(mode != 2);
+        if (mode != 3) Reveal(TracePanel);
+        if (mode != 2) Reveal(GraphicPanel);
     }
 
     private void SignalCheck_Click(object sender, RoutedEventArgs e)
@@ -85,7 +90,7 @@ public partial class MainWindow
     {
         Chart.DragZoom = BoxZoom.IsChecked == true;
         Chart.InvalidateVisual();
-        ChartHint.Text = Chart.DragZoom ? "框选放大  ·  拖出矩形选择范围  ·  Esc 退出" : "拖动平移  ·  滚轮缩放 X  ·  Shift + 滚轮缩放 Y  ·  选中信号名称后可单独移动曲线";
+        ChartHint.Text = Chart.DragZoom ? "框选放大  ·  拖出矩形选择范围  ·  Esc 退出" : "拖动平移  ·  滚轮缩放 X  ·  Shift + 滚轮缩放 Y";
     }
 
     private void SampleToggle_Click(object sender, RoutedEventArgs e)

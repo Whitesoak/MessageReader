@@ -34,6 +34,9 @@ if (-not $SkipTests) {
     $smokeText = Get-Content -LiteralPath (Join-Path $portableRoot 'smoke-result.txt') -Raw -Encoding UTF8
     if ($smokeBuildProcess.ExitCode -ne 0 -or $smokeText -notmatch 'extended-ui=passed' -or $smokeText -notmatch 'axis-cursors=passed' -or $smokeText -notmatch 'signal-filter=passed' -or $smokeText -notmatch 'range-select=passed' -or $smokeText -notmatch 'cursor-readout=passed') { throw "WPF smoke failed: $smokeText" }
     Write-Output $smokeText
+    Copy-Item -LiteralPath $portableRoot/smoke-start.png -Destination artifacts/MessageReader-start.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-iris.png -Destination artifacts/MessageReader-iris.png -Force
+    Copy-Item -LiteralPath $portableRoot/smoke-iris-layers.png -Destination artifacts/MessageReader-iris-layers.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-ui.png -Destination artifacts/MessageReader-preview.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-stacked.png -Destination artifacts/MessageReader-stacked-preview.png -Force
     Copy-Item -LiteralPath $portableRoot/smoke-layer-heights.png -Destination artifacts/MessageReader-layer-heights.png -Force

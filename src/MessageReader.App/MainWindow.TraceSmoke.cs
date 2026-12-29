@@ -36,7 +36,8 @@ public partial class MainWindow
         toggle.IsChecked = true; toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); await Render();
         container = (DataGridRow)TraceGrid.ItemContainerGenerator.ContainerFromItem(row);
         var inline = Find<DataGrid>(container) ?? throw new InvalidOperationException($"Expanded Trace signals were not rendered below the message: expanded={row.IsExpanded}, details={container.DetailsVisibility}, height={container.ActualHeight}, count={row.Decoded.Count}.");
-        Check(row.IsExpanded && container.DetailsVisibility == Visibility.Visible && container.ActualHeight > 29 && inline.ActualHeight > 50 && inline.Items.Count == row.Decoded.Count && inline.Items.Count > 0, $"Expanded Trace row has no visible decoded signals: row={container.ActualHeight}, grid={inline.ActualHeight}, items={inline.Items.Count}.");
+        Check(row.IsExpanded && container.DetailsVisibility == Visibility.Visible && container.ActualHeight > 29 && inline.ActualHeight > 50 && inline.Items.Count == row.Decoded.Count && inline.Items.Count > 0,
+            $"Expanded Trace row has no visible decoded signals: row={container.ActualHeight}, grid={inline.ActualHeight}, items={inline.Items.Count}, source={row.Decoded.Count}, frame={row.Time}, row={row.Key}, expanded={row.IsExpanded}, context={inline.DataContext == row}, toggle={toggle.DataContext == row}, time={Chart.CursorTime}.");
         Check(inline.Columns.All(column => column.ActualWidth > 80), $"Inline Trace columns are too narrow: {string.Join(", ", inline.Columns.Select(column => column.ActualWidth))}.");
         Check(row.Decoded.All(signal => signal.Color != null), "Inline Trace signal colors are missing.");
         double oldHeight = Height;

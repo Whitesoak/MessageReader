@@ -11,11 +11,14 @@ internal enum ChartChange { TimePan, TimeZoom, ValueAxis }
 
 public sealed partial class SignalChart : FrameworkElement
 {
-    private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(143, 155, 173));
-    private static readonly Brush Blue = new SolidColorBrush(Color.FromRgb(88, 166, 255));
-    private static readonly Brush Orange = new SolidColorBrush(Color.FromRgb(255, 180, 91));
-    private static readonly Brush MajorGrid = new SolidColorBrush(Color.FromRgb(50, 59, 73));
-    private static readonly Brush MinorGrid = new SolidColorBrush(Color.FromRgb(32, 39, 50));
+    private static Brush Theme(string key) => (Brush)Application.Current.FindResource(key);
+    private static readonly Brush Surface = Theme("Bg");
+    private static readonly Brush Muted = Theme("Muted");
+    private static readonly Brush Blue = Theme("FirstCursor");
+    private static readonly Brush Orange = Theme("SecondCursor");
+    private static readonly Brush MajorGrid = Theme("GridLine");
+    private static readonly Brush MinorGrid = Theme("LowGrid");
+    internal bool CompactHeader { get; set; }
     internal bool ShowCursor { get; set; } = true;
     internal bool ShowSamples { get; set; }
     internal bool DragZoom { get; set; }
@@ -112,7 +115,7 @@ public sealed partial class SignalChart : FrameworkElement
                 path.LineTo(new Point(plot.Right, previous.Y), true, false);
         }
         geometry.Freeze();
-        dc.DrawGeometry(null, new Pen(signal.Color, 1.5) { LineJoin = PenLineJoin.Bevel }, geometry);
+        dc.DrawGeometry(null, new Pen(signal.Color, 1.75) { LineJoin = PenLineJoin.Bevel }, geometry);
         // Never imply extra time coverage to make an isolated sample visible.
         if (points.Count == 1 && to >= samples[^1].Time)
             dc.DrawEllipse(signal.Color, null, previous, 2.4, 2.4);

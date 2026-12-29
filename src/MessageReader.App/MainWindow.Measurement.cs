@@ -50,9 +50,8 @@ public partial class MainWindow
             signal.ShowReadout = Chart.ShowCursor;
             signal.SetMeasurement(Chart.CursorTime, Chart.SecondaryCursorTime);
         }
-        Y2Button.Background = enabled ? new SolidColorBrush(Color.FromRgb(83, 55, 31)) : Brushes.Transparent;
-        ChartHint.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
-        MeasurementLabel.Text = enabled ? $"Y1 {Chart.CursorTime:F6} s  |  Y2 {Chart.SecondaryCursorTime!.Value:F6} s  |  Δt {TimeAxis.FormatDelta(Chart.CursorTime, Chart.SecondaryCursorTime.Value)}" : "";
+        Y2Button.Background = enabled ? (Brush)FindResource("Tint") : Brushes.Transparent;
+        MeasurementLabel.Text = enabled ? $"Δt {TimeAxis.FormatDelta(Chart.CursorTime, Chart.SecondaryCursorTime!.Value)}" : "";
         MeasurementLabel.ToolTip = enabled
             ? $"拖动蓝色 Y1 / 橙色 Y2 实线测量；信号栏显示各信号的 Y1/Y2 值。\nY1 = {Chart.CursorTime.ToString("F9", CultureInfo.InvariantCulture)} s\nY2 = {Chart.SecondaryCursorTime!.Value.ToString("F9", CultureInfo.InvariantCulture)} s\nΔt = |Y2 − Y1| = {TimeAxis.FormatDelta(Chart.CursorTime, Chart.SecondaryCursorTime.Value)}\n游标重合时按住 Alt 可优先拖动 Y2。竖线在视图外时点击十字定位图标。"
             : "点击橙色双游标图标添加 Y2。";

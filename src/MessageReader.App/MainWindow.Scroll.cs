@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Diagnostics;
 
 namespace MessageReader.App;
 
@@ -20,13 +21,50 @@ public partial class MainWindow
         return null;
     }
 
-    private static bool ScrollByPixels(DependencyObject control, int delta)
+    private ScrollViewer? scrolling;
+    private double originOffset, targetOffset;
+    private readonly Stopwatch scrollClock = new();
+
+    private void StopScrolling()
+    {
+        if (scrolling == null) return;
+        CompositionTarget.Rendering -= ScrollFrame;
+        scrolling = null;
+        scrollClock.Reset();
+    }
+
+    private void ScrollFrame(object? sender, EventArgs e)
+    {
+        if (scrolling is not { IsVisible: true } view || view.IsMouseCaptureWithin)
+        {
+            StopScrolling();
+            return;
+        }
+        var remaining = Math.Max(0, 1 - scrollClock.Elapsed.TotalMilliseconds / 105);
+        view.ScrollToVerticalOffset(targetOffset + (originOffset - targetOffset) * remaining * remaining * remaining);
+        if (remaining == 0) StopScrolling();
+    }
+
+    private bool ScrollByPixels(DependencyObject control, int delta)
     {
         var viewer = ScrollViewerInside(control);
         if (viewer == null || viewer.ScrollableHeight <= 0) return false;
-        double next = Math.Clamp(viewer.VerticalOffset - delta / 120.0 * WheelPixelsPerNotch, 0, viewer.ScrollableHeight);
+        double step = -delta / 120.0 * WheelPixelsPerNotch;
+        double start = viewer == scrolling && (targetOffset - viewer.VerticalOffset) * step >= 0
+            ? targetOffset : viewer.VerticalOffset;
+        double next = Math.Clamp(start + step, 0, viewer.ScrollableHeight);
+        StopScrolling();
         if (next == viewer.VerticalOffset) return false;
-        viewer.ScrollToVerticalOffset(next);
+        if (!Animate || Math.Abs(step) < 6)
+        {
+            viewer.ScrollToVerticalOffset(next);
+            return true;
+        }
+        scrolling = viewer;
+        originOffset = viewer.VerticalOffset;
+        targetOffset = next;
+        scrollClock.Restart();
+        CompositionTarget.Rendering += ScrollFrame;
         return true;
     }
 
