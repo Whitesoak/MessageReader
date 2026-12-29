@@ -54,7 +54,7 @@ public partial class MainWindow
         Welcome.Visibility = welcome ? Visibility.Visible : Visibility.Collapsed;
         PaneGrid.Visibility = Transport.Visibility = ViewBar.Visibility = welcome ? Visibility.Collapsed : Visibility.Visible;
         DemoButton.Visibility = welcome ? Visibility.Collapsed : Visibility.Visible;
-        FilterButton.Visibility = welcome && messageFilters.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateFilterMenu();
         ResumeButton.IsEnabled = !string.IsNullOrWhiteSpace(lastSession.Log);
         ResumeButton.ToolTip = ResumeButton.IsEnabled ? lastSession.Log : "打开日志后可从上次的位置继续";
         WelcomeDbc.Content = OpenDbcButton.Header = dbcPaths.Length == 0 ? "加载 DBC" : "更改 DBC";

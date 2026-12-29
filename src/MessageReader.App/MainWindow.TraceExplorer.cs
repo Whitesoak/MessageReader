@@ -47,10 +47,14 @@ public partial class MainWindow
         var other = presets ? AnalysisToggle : PresetToggle;
         other.IsChecked = false;
         TraceExplorer.Visibility = PresetToggle.IsChecked == true || AnalysisToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        PresetPanel.Visibility = presets ? Visibility.Visible : Visibility.Collapsed;
+        FilterButton.Visibility = PresetPanel.Visibility = presets ? Visibility.Visible : Visibility.Collapsed;
         AnalysisPanel.Visibility = presets ? Visibility.Collapsed : Visibility.Visible;
         ExplorerLabel.Text = presets ? "预定义过滤" : "分析过滤";
-        if (TraceExplorer.IsVisible) Reveal(TraceExplorer);
+        if (TraceExplorer.IsVisible)
+        {
+            TraceFilterScroll.ScrollToTop();
+            Reveal(TraceExplorer);
+        }
     }
 
     private void TraceMode_Click(object sender, RoutedEventArgs e)
@@ -212,20 +216,45 @@ public partial class MainWindow
             TraceGrid.SelectedItem = traceRows.FirstOrDefault(r => r.Key == selected) ?? traceRows.FirstOrDefault();
     }
 
+    private void UpdateTraceStatus()
+    {
+        ChronoToggle.ToolTip = Chronological ? "逐帧已开启，点击按报文 ID 固定行" : "当前按报文 ID 固定行，点击逐帧显示";
+        DeltaToggle.ToolTip = RelativeTime
+            ? $"相对时间 · {(Chronological ? "与上一帧的时间差" : "同一 ID 的周期")}，点击切换为绝对时间"
+            : "绝对时间 · 日志时间戳，点击切换为相对时间";
+        FilterActive.ToolTip = FilterActive.IsChecked == true ? "分析过滤已开启，点击旁路规则" : "分析过滤已旁路，点击启用规则";
+
+        List<string> status = [Chronological ? "逐帧" : "固定行", RelativeTime ? "相对时间" : "绝对时间"];
+        if (HasMessageFilter) status.Add($"报文 {MessageRatio}");
+        if (hiddenChannels.Count > 0)
+        {
+            var channels = ChannelOptions.Items.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => c.Tag);
+            status.Add(hiddenChannels.Count == ChannelOptions.Items.Count ? "未选通道" : "CH " + string.Join(", ", channels));
+        }
+        if (RxOption.IsChecked != true || TxOption.IsChecked != true)
+            status.Add(RxOption.IsChecked == true ? "仅 Rx" : TxOption.IsChecked == true ? "仅 Tx" : "未选方向");
+        if (CanOption.IsChecked != true || FdOption.IsChecked != true || RtrOption.IsChecked != true)
+        {
+            var types = new[] { CanOption, FdOption, RtrOption }.Where(c => c.IsChecked == true).Select(c => c.Content);
+            string names = string.Join(" / ", types);
+            status.Add(names.Length > 0 ? names : "未选帧类型");
+        }
+        if (FilterActive.IsChecked == true)
+        {
+            if (StopOption.IsChecked == true && stopRules.Count > 0) status.Add($"Stop {stopRules.Count}");
+            if (PassOption.IsChecked == true && passRules.Count > 0) status.Add($"Pass {passRules.Count}");
+        }
+        else if (stopRules.Count + passRules.Count > 0) status.Add("分析过滤已旁路");
+        TraceModeLabel.Text = string.Join(" · ", status);
+    }
+
     private void RefreshTrace(bool cursorOnly = false)
     {
         if (refreshingTrace) return;
         refreshingTrace = true;
         try
         {
-            if (!cursorOnly)
-            {
-                ChronoToggle.ToolTip = Chronological ? "逐帧已开启，点击按报文 ID 固定行" : "当前按报文 ID 固定行，点击逐帧显示";
-                DeltaToggle.ToolTip = RelativeTime
-                    ? $"相对时间 · {(Chronological ? "与上一帧的时间差" : "同一 ID 的周期")}，点击切换为绝对时间"
-                    : "绝对时间 · 日志时间戳，点击切换为相对时间";
-                FilterActive.ToolTip = FilterActive.IsChecked == true ? "分析过滤已开启，点击旁路规则" : "分析过滤已旁路，点击启用规则";
-            }
+            if (!cursorOnly) UpdateTraceStatus();
             if (recording == null || !Chronological)
             {
                 if (TraceGrid.ItemsSource != traceRows) BindTraceRows(null);

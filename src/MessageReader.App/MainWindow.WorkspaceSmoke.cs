@@ -40,9 +40,12 @@ public partial class MainWindow
         var oldSize = new Size(Width, Height);
         Width = 1160; Height = 820;
         Fit(); SetCursor(20);
+        Check(TraceModeLabel.IsVisible && TraceModeLabel.Text == "固定行 · 绝对时间", "Fixed mode status is missing.");
         Toggle(DeltaToggle);
+        Check(TraceModeLabel.Text == "固定行 · 相对时间", "Relative time status was not updated.");
         Check(traceRows.All(r => r.Time == "0.050000"), "Fixed rows must use the preceding frame for the same ID.");
         Toggle(ChronoToggle);
+        Check(TraceModeLabel.Text == "逐帧 · 相对时间", "Chronological mode status was not updated.");
         void DragTo(double index) => TraceScroll_Scroll(TraceScroll, new ScrollEventArgs(ScrollEventType.ThumbTrack, index));
         TraceRow Event(int index) => chronologicalRows!.At(index) ?? throw new InvalidOperationException($"Frame {index} is not in buffer {chronologicalRows!.Start}.");
         bool Realized(int index) => TraceGrid.ItemContainerGenerator.ContainerFromItem(Event(index)) is DataGridRow { IsVisible: true };
@@ -55,6 +58,7 @@ public partial class MainWindow
         Check(Chart.CursorTime == Event(513).Frame!.Time, "Chronological selection did not seek.");
         Toggle(PresetToggle);
         Toggle(RxOption);
+        Check(TraceModeLabel.Text.EndsWith("仅 Tx"), "Trace direction restriction not reflected in the toolbar.");
         Check(TraceGrid.Items.Count == 0 && signals.Any(s => s.Selected && s.IncludedByFilter), "Trace preset leaked to Graphic.");
         Toggle(RxOption);
         Toggle(AnalysisToggle);
@@ -66,7 +70,9 @@ public partial class MainWindow
         AddTraceRule(stop, chronologicalRows!.Rows.First(r => r.Name == "BatteryStatus"));
         Check(chronologicalRows?.Count == 1201 && chronologicalRows!.Rows[0].Name == "MotorStatus" && chronologicalRows.Rows[^1].Name == "MotorStatus", "Stop filter did not remove all matches.");
         AddTraceRule(pass, chronologicalRows!.Rows[0]);
+        Check(TraceModeLabel.Text.EndsWith("Stop 1 · Pass 1"), "Active analysis rules are missing.");
         Toggle(FilterActive);
+        Check(TraceModeLabel.Text == "逐帧 · 相对时间 · 分析过滤已旁路", "Inactive rules should not appear as live filters.");
         Check(chronologicalRows?.Count == 2402, "Analysis filter bypass did not restore hidden events.");
         Toggle(StopOption); Toggle(FilterActive);
         Check(chronologicalRows?.Count == 1201 && chronologicalRows!.Rows[0].Name == "MotorStatus", "Pass filter did not isolate the message.");
@@ -75,6 +81,7 @@ public partial class MainWindow
         Click(RestoreTraceButton);
         ResetTraceFilters_Click(this, new RoutedEventArgs());
         Toggle(DeltaToggle); TraceLayoutPicker.SelectedIndex = 0;
+        Check(TraceModeLabel.Text == "逐帧 · 绝对时间", "Filter reset left stale status text.");
         SetCursor(20); await Render();
         Check(TraceGrid.SelectedItem == Event(800) && Realized(800),
             $"Chronological Trace did not bring 20 s into view. Selected {TraceGrid.SelectedIndex}, cursor {Chart.CursorTime}.");

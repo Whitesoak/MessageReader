@@ -20,6 +20,7 @@ public partial class MainWindow
         if (combinedView) { traceSize = TraceRowHeight.Height; graphicSize = GraphicRowHeight.Height; }
         combinedView = mode == 0;
         TracePanel.Visibility = mode == 2 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateFilterMenu();
         GraphicPanel.Visibility = mode == 1 ? Visibility.Collapsed : Visibility.Visible;
         PaneSplitter.Visibility = combinedView ? Visibility.Visible : Visibility.Collapsed;
         DividerRow.Height = new GridLength(combinedView ? 13 : 0);

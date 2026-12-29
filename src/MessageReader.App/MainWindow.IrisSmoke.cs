@@ -117,7 +117,9 @@ public partial class MainWindow
         await Render();
         Check(Chart.OverlayChart.PlotArea.Height > 50 && AxisButton.ActualWidth >= 40 &&
             ExportButton.TranslatePoint(new Point(ExportButton.ActualWidth, 0), this).X <= ActualWidth &&
-            FilterButton.TranslatePoint(new Point(), this).X >= ViewBar.TranslatePoint(new Point(ViewBar.ActualWidth, 0), this).X,
+            DemoButton.TranslatePoint(new Point(), this).X >= ViewBar.TranslatePoint(new Point(ViewBar.ActualWidth, 0), this).X &&
+            TraceModeLabel.IsVisible && TraceModeLabel.ActualWidth > 120 &&
+            TraceModeLabel.TranslatePoint(new Point(TraceModeLabel.ActualWidth, 0), this).X <= TraceSearch.TranslatePoint(new Point(), this).X,
             "Compact workspace clipped its plot or toolbar.");
         SaveScreenshot(Shot("compact"));
         Width = original.Width; Height = original.Height;

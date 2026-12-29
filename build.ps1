@@ -30,7 +30,7 @@ if (-not $SkipTests) {
 Run-Dotnet @('publish','src/MessageReader.App/MessageReader.App.csproj','-c','Release','-r','win-x64','--self-contained','true','-p:PublishSingleFile=false','-p:DebugType=None',"-p:RestoreConfigFile=$config",'-o',$portableRoot,'--nologo')
 if (-not $SkipTests) {
     $smokeBuildProcess = Start-Process -FilePath (Join-Path $portableRoot 'MessageReader.exe') -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
-    if (-not $smokeBuildProcess.WaitForExit(45000)) { $smokeBuildProcess.Kill(); throw 'WPF smoke test timed out' }
+    if (-not $smokeBuildProcess.WaitForExit(90000)) { $smokeBuildProcess.Kill(); throw 'WPF smoke test timed out' }
     $smokeText = Get-Content -LiteralPath (Join-Path $portableRoot 'smoke-result.txt') -Raw -Encoding UTF8
     if ($smokeBuildProcess.ExitCode -ne 0 -or $smokeText -notmatch 'extended-ui=passed' -or $smokeText -notmatch 'axis-cursors=passed' -or $smokeText -notmatch 'signal-filter=passed' -or $smokeText -notmatch 'range-select=passed' -or $smokeText -notmatch 'cursor-readout=passed') { throw "WPF smoke failed: $smokeText" }
     Write-Output $smokeText

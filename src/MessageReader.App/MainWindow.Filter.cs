@@ -13,7 +13,9 @@ public partial class MainWindow
     private readonly List<MessageFilterItem> messageFilters = [];
     private ICollectionView? messageFilterView;
     private bool refreshingSignalFilter, changingMessageChecks;
-    private bool HasMessageFilter => messageFilters.Any(m => !m.Included);
+    private int includedMessages;
+    private bool HasMessageFilter => includedMessages != messageFilters.Count;
+    private string MessageRatio => $"{includedMessages}/{messageFilters.Count}";
     // Filter a message across all channels, keeping standard and extended IDs distinct.
     private static string MessageIdentity(string frameKey) => frameKey[(frameKey.IndexOf(':') + 1)..];
     private bool IsMessageIncluded(string frameKey) => !excludedMessages.Contains(MessageIdentity(frameKey));
@@ -54,8 +56,16 @@ public partial class MainWindow
         messageFilterView.Filter = value => value is MessageFilterItem item && (item.Name + " " + item.Details).Contains(FilterMessageSearch.Text, StringComparison.OrdinalIgnoreCase);
         messageFilterView.Refresh(); UpdateFilterPreview();
     }
+    private void UpdateFilterMenu()
+    {
+        // Keep the same checklist reachable when the Trace toolbar is unavailable.
+        bool show = messageFilters.Count > 0 && (recording == null || TracePanel.Visibility == Visibility.Collapsed);
+        MessageFilterMenu.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        MoreButton.ToolTip = show ? "更多 · 报文过滤、设置与关于" : "更多 · 设置与关于";
+    }
     private void FilterButton_Click(object sender, RoutedEventArgs e)
     {
+        FilterPopup.PlacementTarget = sender == MessageFilterMenu ? MoreButton : FilterButton;
         FilterPopup.IsOpen = !FilterPopup.IsOpen;
         if (FilterPopup.IsOpen) { FilterMessageSearch.Text = ""; UpdateFilterPreview(); FilterMessageSearch.Focus(); }
     }
@@ -67,12 +77,15 @@ public partial class MainWindow
         foreach (var message in messageFilters)
             if (message.Included) excludedMessages.Remove(message.Key); else excludedMessages.Add(message.Key);
         RefreshSignalFilter(); ScrollToFirstFilteredSignal();
-        StatusLabel.Text = HasMessageFilter ? $"报文过滤已更新 · 显示 {messageFilters.Count(m => m.Included)} / {messageFilters.Count} 个报文" : "已显示全部报文";
+        StatusLabel.Text = HasMessageFilter ? $"报文过滤已更新 · 显示 {MessageRatio} 个报文" : "已显示全部报文";
     }
     private void UpdateFilterPreview()
     {
         if (FilterPreviewLabel == null) return;
-        FilterPreviewLabel.Text = $"显示 {messageFilters.Count(m => m.Included)} / {messageFilters.Count} 个报文 · {signals.Count(s => s.IncludedByFilter)} / {signals.Count} 个信号";
+        includedMessages = messageFilters.Count(m => m.Included);
+        MessageFilterCount.Text = HasMessageFilter ? MessageRatio : "全部";
+        FilterButton.Background = (Brush)FindResource(HasMessageFilter ? "Tint" : "Raised");
+        FilterPreviewLabel.Text = $"显示 {includedMessages} / {messageFilters.Count} 个报文 · {signals.Count(s => s.IncludedByFilter)} / {signals.Count} 个信号";
         FilterEmptyLabel.Visibility = messageFilters.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
     private void ResetSignalFilter_Click(object sender, RoutedEventArgs e) => ClearSignalFilter();
@@ -102,9 +115,7 @@ public partial class MainWindow
             int visible = signals.Count(s => s.IncludedByFilter);
             SignalCountLabel.Text = $"信号 {visible}  ·  已选 {signals.Count(s => s.Selected && s.IncludedByFilter)}";
             SignalCountLabel.ToolTip = $"过滤后 {visible} / 全部 {signals.Count}";
-            FilterButton.Content = HasMessageFilter ? $"报文过滤 {messageFilters.Count(m => m.Included)}/{messageFilters.Count}" : "报文过滤";
-            FilterButton.Background = HasMessageFilter ? (Brush)FindResource("Tint") : Brushes.Transparent;
-            Chart.InvalidateVisual(); RefreshTrace(); UpdateFilterPreview();
+            Chart.InvalidateVisual(); UpdateFilterPreview(); RefreshTrace();
         }
         finally { refreshingSignalFilter = false; }
     }

@@ -62,12 +62,12 @@
             </Grid>
           </Border>
           <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-            <Button x:Name="FilterButton" Style="{StaticResource Ghost}" Content="报文过滤" Click="FilterButton_Click" ToolTip="全局过滤 · 同时作用于 Trace 和 Graphic"/>
             <Button x:Name="DemoButton" Style="{StaticResource Ghost}" Content="演示" Click="Demo_Click" ToolTip="打开演示数据"/>
             <Grid>
               <Button x:Name="MoreButton" Style="{StaticResource Ghost}" Click="ShowToolMenu_Click" Content="•••" AutomationProperties.Name="更多" ToolTip="更多 · 设置与关于">
                 <Button.ContextMenu>
                   <ContextMenu>
+                    <MenuItem x:Name="MessageFilterMenu" Header="报文过滤" Visibility="Collapsed" Click="FilterButton_Click"/>
                     <MenuItem x:Name="ReduceMotion" IsCheckable="True" Header="减少动态效果" Click="Motion_Click"/>
                     <MenuItem Header="关于 MessageReader" Click="Help_Click"/>
                   </ContextMenu>
@@ -86,11 +86,11 @@
           </StackPanel>
         </Grid>
       </Border>
-        <Popup x:Name="FilterPopup" PreviewKeyDown="Popup_KeyDown" PlacementTarget="{Binding ElementName=FilterButton}" Placement="Bottom" VerticalOffset="6" StaysOpen="False" Opened="Popup_Opened" AllowsTransparency="True">
+        <Popup x:Name="FilterPopup" PreviewKeyDown="Popup_KeyDown" Placement="Bottom" VerticalOffset="6" StaysOpen="False" Opened="Popup_Opened" AllowsTransparency="True">
           <Border Width="500" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="18" TextElement.Foreground="{StaticResource Text}">
             <StackPanel>
               <DockPanel Margin="0,0,0,12"><TextBlock Text="报文过滤" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Accent}" /><Button Content="✕" Click="CloseSignalFilter_Click" DockPanel.Dock="Right" HorizontalAlignment="Right" Padding="8,2" Margin="0" /></DockPanel>
-              <TextBlock Text="取消勾选即可隐藏报文及其信号，修改立即生效。" Foreground="{StaticResource Muted}" Margin="0,0,0,10" />
+              <TextBlock Text="取消勾选后，Trace 和 Graphic 会同时隐藏该报文及其信号。" Foreground="{StaticResource Muted}" Margin="0,0,0,10" />
               <TextBox x:Name="FilterMessageSearch" TextChanged="FilterMessageSearch_Changed" ToolTip="查找报文名称 / ID / 通道；搜索只影响此列表" Margin="0,0,0,8" />
               <DockPanel Margin="0,0,0,7"><StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right"><Button x:Name="ResetSignalFilterButton" Content="全选" Click="ResetSignalFilter_Click" Padding="10,4" /><Button x:Name="ExcludeAllMessagesButton" Content="全不选" Click="ExcludeAllMessages_Click" Padding="10,4" Margin="0" /></StackPanel><TextBlock x:Name="FilterPreviewLabel" Foreground="{StaticResource Accent}" FontSize="11" VerticalAlignment="Center" /></DockPanel>
               <Border Background="{StaticResource Bg}" CornerRadius="6" Padding="3" Margin="0,0,0,12">
@@ -105,13 +105,13 @@
           <Border x:Name="TracePanel" Background="{StaticResource Bg}">
             <Grid>
               <Grid.RowDefinitions><RowDefinition Height="45"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-              <DockPanel Margin="16,0,13,0" LastChildFill="False">
+              <DockPanel Margin="16,0,13,0">
                 <Path Style="{StaticResource ToolIcon}" Stroke="{StaticResource Mint}" Data="M2,5 H4 M8,5 H18 M2,10 H4 M8,10 H18 M2,15 H4 M8,15 H18"/>
                 <TextBlock Text="Trace" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,13,0"/>
                 <ComboBox x:Name="TraceLayoutPicker" SelectedIndex="1" SelectionChanged="TraceLayoutPicker_Changed" Width="90" VerticalAlignment="Center" Margin="0,0,9,0" ToolTip="合并时在报文下展开信号，分部时在右侧解码">
                   <ComboBoxItem Content="合并显示"/><ComboBoxItem Content="分部显示"/>
                 </ComboBox>
-                <ToggleButton x:Name="PresetToggle" Style="{StaticResource ToolToggle}" ToolTip="预定义过滤 · 通道、方向和帧类型" Click="TracePanel_Click">
+                <ToggleButton x:Name="PresetToggle" Style="{StaticResource ToolToggle}" ToolTip="报文过滤与预定义过滤 · 报文、通道、方向和帧类型" Click="TracePanel_Click">
                   <Path Style="{StaticResource ToolIcon}" Data="M2,3 H17 L11,10 V16 L8,18 V10 Z M14,12 H19 M14,15 H19 M14,18 H17"/>
                 </ToggleButton>
                 <ToggleButton x:Name="AnalysisToggle" Style="{StaticResource ToolToggle}" ToolTip="分析过滤 · Stop filter / Pass filter" Click="TracePanel_Click">
@@ -134,16 +134,28 @@
                 <ToggleButton x:Name="FilterActive" Style="{StaticResource ToolToggle}" IsChecked="True" Click="TraceFilters_Changed">
                   <Path Style="{StaticResource ToolIcon}" Data="M6,2 H18 V15 H14 M9,5 H15 M1,8 H14 L9,13 V17 L6,19 V13 Z"/>
                 </ToggleButton>
+                <Border Style="{StaticResource ToolDivider}" Margin="6,0,9,0"/>
                 <Grid DockPanel.Dock="Right" Width="164" VerticalAlignment="Center">
                   <TextBox x:Name="TraceSearch" Height="29" TextChanged="TraceSearch_Changed" ToolTip="筛选 ID / 报文名 / 通道" AutomationProperties.Name="搜索报文"/>
                   <TextBlock Style="{StaticResource Hint}" Text="搜索报文、ID 或通道" DataContext="{Binding ElementName=TraceSearch}"/>
                 </Grid>
+                <TextBlock x:Name="TraceModeLabel" Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12"
+                           Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
               </DockPanel>
               <DockPanel Grid.Row="1" Margin="10,0">
                 <Border x:Name="TraceExplorer" Visibility="Collapsed" Width="184" Padding="8,4" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" Margin="0,0,6,0">
                   <Border.CommandBindings><CommandBinding Command="ApplicationCommands.Delete" Executed="RemoveRule_Executed" CanExecute="RemoveRule_CanExecute"/></Border.CommandBindings>
-                  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <ScrollViewer x:Name="TraceFilterScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
+                      <Button x:Name="FilterButton" Click="FilterButton_Click" Padding="6,7" Margin="0,1,0,10"
+                              AutomationProperties.Name="报文过滤" ToolTip="报文过滤 · 同时作用于 Trace 和 Graphic">
+                        <DockPanel Width="134">
+                          <Path DockPanel.Dock="Right" Data="M1,1 L5,5 L1,9" Width="6" Height="10" Margin="8,0,0,0"
+                                Stroke="{StaticResource Muted}" StrokeThickness="1.4" VerticalAlignment="Center"/>
+                          <TextBlock Text="报文过滤" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                          <TextBlock x:Name="MessageFilterCount" Foreground="{StaticResource Accent}" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                      </Button>
                       <DockPanel Margin="0,0,0,4">
                         <Button Content="重置" Click="ResetTraceFilters_Click" DockPanel.Dock="Right" Padding="5,2" Margin="0" FontSize="10"/>
                         <TextBlock x:Name="ExplorerLabel" Foreground="{StaticResource Accent}" FontWeight="SemiBold" VerticalAlignment="Center"/>
