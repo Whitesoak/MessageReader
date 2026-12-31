@@ -174,13 +174,13 @@ public partial class MainWindow
         CheckHeights(205, 205, 205);
 
         var oldSize = new Size(Width, Height);
-        Width = 1240; Height = 870; ViewPicker.SelectedIndex = 2;
+        Width = 1240; Height = 870; ActiveView = WorkspaceView.Graphic;
         Fit(); SetCursor(21.389); await Render();
         y = Begin(grips[0], ctrl: true, shift: true);
         await Drag(grips[0], y - 20); Finish(grips[0]);
         CheckHeights(185, 185, 185);
         SaveScreenshot(Path.Combine(AppContext.BaseDirectory, "smoke-layer-heights.png"));
-        ViewPicker.SelectedIndex = 0; Width = oldSize.Width; Height = oldSize.Height;
+        ActiveView = WorkspaceView.Combined; Width = oldSize.Width; Height = oldSize.Height;
         OnChartViewChanged(ranges[0], ChartChange.TimeZoom); SetCursor(time);
         await Render();
         y = Begin(grips[0], ctrl: true);

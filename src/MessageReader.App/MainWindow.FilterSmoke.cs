@@ -63,12 +63,12 @@ public partial class MainWindow
         Check(!motor.Included && battery.Included, "Closing and reopening the popup lost exclusions.");
         Click(CloseFilterButton); TogglePresets(); await Render();
         Check(!FilterButton.IsVisible && TraceModeLabel.Text.Contains("报文 1/2"), "Closing the funnel hid the active filter status.");
-        ViewPicker.SelectedIndex = 2; await Render();
+        ActiveView = WorkspaceView.Graphic; await Render();
         Check(MessageFilterMenu.Visibility == Visibility.Visible, "No checklist access in Graphic-only view.");
         MessageFilterMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); await Render();
         Check(FilterPopup.IsOpen && FilterPopup.PlacementTarget == MoreButton && !motor.Included, "Graphic did not reuse the global checklist.");
         Click(CloseFilterButton);
-        ViewPicker.SelectedIndex = 0; await Render();
+        ActiveView = WorkspaceView.Combined; await Render();
 
         ClearSignalFilter(); LayoutPicker.SelectedIndex = 2; await Render();
         var keptWindow = Chart.FloatingWindows.Single(w => w.Title.StartsWith("PackVoltage ·", StringComparison.Ordinal));

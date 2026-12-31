@@ -19,7 +19,7 @@ public partial class MainWindow
         public bool Merged { get; init; }
         public bool Chronological { get; init; }
         public bool RelativeTime { get; init; }
-        public int View { get; init; }
+        public WorkspaceView View { get; init; }
         public int Layout { get; init; }
         public bool ReduceMotion { get; init; }
     }
@@ -62,7 +62,7 @@ public partial class MainWindow
                 ViewStart = navigation?.Minimum, ViewEnd = navigation?.Maximum,
                 OnlySelected = OnlySelected.IsChecked == true, Merged = isTraceMerged,
                 Chronological = Chronological, RelativeTime = RelativeTime,
-                View = ViewPicker.SelectedIndex, Layout = LayoutPicker.SelectedIndex
+                View = ActiveView, Layout = LayoutPicker.SelectedIndex
             };
         else if (databasesChanged)
             lastSession = lastSession with { Databases = dbcPaths };
@@ -100,7 +100,7 @@ public partial class MainWindow
         var log = recording!.Log;
         OnlySelected.IsChecked = session.OnlySelected && signals.Any(s => s.Selected);
         signalView?.Refresh();
-        ViewPicker.SelectedIndex = Math.Clamp(session.View, 0, ViewPicker.Items.Count - 1);
+        ActiveView = Enum.IsDefined(session.View) ? session.View : WorkspaceView.Combined;
         LayoutPicker.SelectedIndex = Math.Clamp(session.Layout, 0, LayoutPicker.Items.Count - 1);
         TraceLayoutPicker.SelectedIndex = session.Merged ? 0 : 1;
         ChronoToggle.IsChecked = session.Chronological;

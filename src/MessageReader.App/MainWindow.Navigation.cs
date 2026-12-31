@@ -137,7 +137,7 @@ public partial class MainWindow
         if (signals.Any(s => chosen.Contains(s.Series.Key) && !s.IncludedByFilter)) ClearSignalFilter();
         // Clear an existing search so the newly added signal is immediately visible.
         SignalSearch.Text = ""; SignalList.SelectedItem = added; SignalList.ScrollIntoView(added);
-        if (ViewPicker.SelectedIndex == 1) ViewPicker.SelectedIndex = 0;
+        if (ActiveView == WorkspaceView.Trace) ActiveView = WorkspaceView.Combined;
         StatusLabel.Text = $"已添加 {chosen.Count} 个信号到 Graphic · 三种布局共用 X 轴";
     }
     private void Decoded_DoubleClick(object sender, MouseButtonEventArgs e)

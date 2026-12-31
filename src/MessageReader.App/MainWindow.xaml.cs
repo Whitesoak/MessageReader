@@ -54,6 +54,8 @@ public partial class MainWindow : Window
     public MainWindow(string? settingsPath = null)
     {
         InitializeComponent();
+        VersionLabel.Text = ReleaseInfo.Current.ToString();
+        ActiveView = WorkspaceView.Combined;
         sessionFile = settingsPath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MessageReader", "session.json");
         ReadSession();
         UpdatePresentation();

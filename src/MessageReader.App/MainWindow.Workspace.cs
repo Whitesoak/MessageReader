@@ -6,31 +6,41 @@ using MessageReader.Core;
 
 namespace MessageReader.App;
 
+// Version 2.0.0 saved these numbers in session.json. They are independent of tab order.
+public enum WorkspaceView { Combined = 0, Trace = 1, Graphic = 2 }
+
 public partial class MainWindow
 {
     private GridLength traceSize, graphicSize;
     private bool combinedView = true;
+    private WorkspaceView ActiveView
+    {
+        get => ViewPicker.SelectedValue is WorkspaceView view ? view : WorkspaceView.Combined;
+        set => ViewPicker.SelectedValue = value;
+    }
 
     private void ViewPicker_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (GraphicPanel == null || ViewPicker.SelectedIndex < 0) return;
-        int mode = ViewPicker.SelectedIndex;
+        bool showTrace = ActiveView != WorkspaceView.Graphic;
+        bool showGraphic = ActiveView != WorkspaceView.Trace;
         UpdateViewMarker();
         AxisPopup.IsOpen = false;
         if (combinedView) { traceSize = TraceRowHeight.Height; graphicSize = GraphicRowHeight.Height; }
-        combinedView = mode == 0;
-        TracePanel.Visibility = mode == 2 ? Visibility.Collapsed : Visibility.Visible;
+        combinedView = showTrace && showGraphic;
+        TracePanel.Visibility = showTrace ? Visibility.Visible : Visibility.Collapsed;
         UpdateFilterMenu();
-        GraphicPanel.Visibility = mode == 1 ? Visibility.Collapsed : Visibility.Visible;
+        GraphicPanel.Visibility = showGraphic ? Visibility.Visible : Visibility.Collapsed;
         PaneSplitter.Visibility = combinedView ? Visibility.Visible : Visibility.Collapsed;
         DividerRow.Height = new GridLength(combinedView ? 13 : 0);
-        TraceRowHeight.MinHeight = mode == 2 ? 0 : 190;
-        GraphicRowHeight.MinHeight = mode == 1 ? 0 : 200;
-        TraceRowHeight.Height = combinedView ? traceSize : mode == 2 ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        GraphicRowHeight.Height = combinedView ? graphicSize : mode == 2 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        Chart.SetWindowsVisible(mode != 1);
-        if (mode != 2) Reveal(TracePanel);
-        if (mode != 1) Reveal(GraphicPanel);
+        TraceRowHeight.MinHeight = showTrace ? 190 : 0;
+        GraphicRowHeight.MinHeight = showGraphic ? 200 : 0;
+        var full = new GridLength(1, GridUnitType.Star);
+        TraceRowHeight.Height = combinedView ? traceSize : showTrace ? full : new GridLength(0);
+        GraphicRowHeight.Height = combinedView ? graphicSize : showGraphic ? full : new GridLength(0);
+        Chart.SetWindowsVisible(showGraphic);
+        if (showTrace) Reveal(TracePanel);
+        if (showGraphic) Reveal(GraphicPanel);
     }
 
     private void SignalCheck_Click(object sender, RoutedEventArgs e)

@@ -38,7 +38,7 @@
               <Border Width="62" HorizontalAlignment="Left" Background="#514263" CornerRadius="8" IsHitTestVisible="False">
                 <Border.RenderTransform><TranslateTransform x:Name="ViewMarker"/></Border.RenderTransform>
               </Border>
-              <ListBox x:Name="ViewPicker" SelectedIndex="0" SelectionChanged="ViewPicker_Changed" Padding="0" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="工作区视图">
+              <ListBox x:Name="ViewPicker" SelectedValuePath="Tag" SelectionChanged="ViewPicker_Changed" Padding="0" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="工作区视图">
                 <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ListBox.ItemsPanel>
                 <ListBox.ItemContainerStyle>
                   <Style TargetType="ListBoxItem">
@@ -55,9 +55,9 @@
                     </Style.Triggers>
                   </Style>
                 </ListBox.ItemContainerStyle>
-                <ListBoxItem Content="合并" ToolTip="同时显示 Trace 和 Graphic"/>
-                <ListBoxItem Content="Trace" ToolTip="仅看报文"/>
-                <ListBoxItem Content="Graphic" ToolTip="仅看波形"/>
+                <ListBoxItem Content="Trace" Tag="{x:Static local:WorkspaceView.Trace}" ToolTip="仅看报文"/>
+                <ListBoxItem Content="Graphic" Tag="{x:Static local:WorkspaceView.Graphic}" ToolTip="仅看波形"/>
+                <ListBoxItem Content="合并" Tag="{x:Static local:WorkspaceView.Combined}" ToolTip="同时显示 Trace 和 Graphic"/>
               </ListBox>
             </Grid>
           </Border>
@@ -114,7 +114,7 @@
                 <ToggleButton x:Name="PresetToggle" Style="{StaticResource ToolToggle}" ToolTip="报文过滤与预定义过滤 · 报文、通道、方向和帧类型" Click="TracePanel_Click">
                   <Path Style="{StaticResource ToolIcon}" Data="M2,3 H17 L11,10 V16 L8,18 V10 Z M14,12 H19 M14,15 H19 M14,18 H17"/>
                 </ToggleButton>
-                <ToggleButton x:Name="AnalysisToggle" Style="{StaticResource ToolToggle}" ToolTip="分析过滤 · Stop filter / Pass filter" Click="TracePanel_Click">
+                <ToggleButton x:Name="AnalysisToggle" Style="{StaticResource ToolToggle}" ToolTip="分析过滤 · 仅影响 Trace。Stop 排除指定报文，Pass 只保留指定报文，Stop 优先。" Click="TracePanel_Click">
                   <Path Style="{StaticResource ToolIcon}" Data="M2,3 H18 L12,9 V11 M8,11 V9 Z M8,9 L2,3 M8,15 A3,3 0 1 1 2,15 A3,3 0 1 1 8,15 H12 A3,3 0 1 1 18,15 A3,3 0 1 1 12,15"/>
                 </ToggleButton>
                 <Border Style="{StaticResource ToolDivider}"/>
@@ -466,7 +466,7 @@
       </Border>
       <Border Grid.Row="3" Background="{StaticResource Panel}" CornerRadius="0,0,10,10">
         <DockPanel Margin="15,0">
-          <TextBlock DockPanel.Dock="Right" Text="2.0" FontSize="11" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+          <TextBlock x:Name="VersionLabel" DockPanel.Dock="Right" FontSize="11" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
           <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="取消" Visibility="Collapsed" Click="Cancel_Click" Padding="6,1" FontSize="11"/>
           <ProgressBar x:Name="LoadProgress" DockPanel.Dock="Right" Width="130" Height="5" Foreground="{StaticResource Mint}" Minimum="0" Maximum="1" Visibility="Collapsed" Margin="0,0,12,0"/>
           <TextBlock x:Name="StatusLabel" Text="就绪" Foreground="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>

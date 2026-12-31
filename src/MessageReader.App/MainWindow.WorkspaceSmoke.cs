@@ -119,12 +119,15 @@ public partial class MainWindow
         Click(Y2Button); Chart.SecondaryCursorTime = 40;
         var voltage = signals.Single(s => s.Name == "PackVoltage");
         Check(Chart.ShowCursor && voltage.Difference == "-1.64 V", "Difference cursors did not display the signed voltage delta.");
-        ViewPicker.SelectedIndex = 1; await Render();
+        ViewPicker.SelectedIndex = 0; await Render();
         Check(ViewPicker.Items.Count == 3, "Unexpected workspace view.");
         Timeline.Value = 21; await Render();
         Check(Chart.CursorTime == 21 && Chart.SecondaryCursorTime == 40, "Trace-only view lost its cursors.");
         Check(TracePanel.IsVisible && !GraphicPanel.IsVisible && GraphicRowHeight.ActualHeight == 0, "Trace-only mode left an empty pane.");
-        ViewPicker.SelectedIndex = 2; await Render();
+        AddSignals([voltage.Series.Key]); await Render();
+        Check(ActiveView == WorkspaceView.Combined && ViewPicker.SelectedIndex == 2 && TracePanel.IsVisible && GraphicPanel.IsVisible,
+            "Adding a signal in Trace did not open the combined view.");
+        ViewPicker.SelectedIndex = 1; await Render();
         Check(!TracePanel.IsVisible && GraphicPanel.IsVisible && TraceRowHeight.ActualHeight == 0, "Graphic-only mode left an empty pane.");
         SignalList.SelectedItem = voltage;
         double original = voltage.Series.Samples[0].Value;
@@ -148,7 +151,7 @@ public partial class MainWindow
         Click(FitAllButton); Toggle(SampleToggle); await Render();
         SaveScreenshot(Screenshot("dense-grid"));
         Toggle(SampleToggle); Click(Y2Button);
-        ViewPicker.SelectedIndex = 0;
+        ActiveView = WorkspaceView.Combined;
         Width = oldSize.Width; Height = oldSize.Height; Fit(); SetCursor(25.2); await Render();
         VerifyPlotPixels();
     }

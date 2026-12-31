@@ -27,6 +27,7 @@ public partial class MainWindow
             previous.ApplySharedViewport();
             previous.SetCursor(23.45);
             previous.Chart.SecondaryCursorTime = 36;
+            previous.ActiveView = WorkspaceView.Trace;
         }
         finally { previous.Close(); }
         var restored = new MainWindow(sessionFile);
@@ -36,13 +37,16 @@ public partial class MainWindow
                 !Equals(restored.OpenDbcButton.Header, "更改 DBC") || restored.Welcome.Visibility != Visibility.Visible)
                 throw new InvalidOperationException("Saved DBC and log were not recognized at startup.");
             var saved = restored.lastSession;
+            if ((int)saved.View != 1)
+                throw new InvalidOperationException("Trace must retain its 2.0.0 session ID.");
             restored.lastSession = saved with { Log = sessionFile + ".missing" };
             await restored.ResumeAsync();
             if (restored.recording != null || !restored.StatusLabel.Text.Contains("找不到"))
                 throw new InvalidOperationException("Missing log did not leave a usable welcome surface.");
             restored.lastSession = saved;
             await restored.ResumeAsync();
-            if (restored.logPath != log || !restored.dbcPaths.SequenceEqual([dbc]) || restored.SignalList.Items.Count != 3 ||
+            if (restored.ViewPicker.SelectedIndex != 0 || restored.ActiveView != WorkspaceView.Trace ||
+                restored.logPath != log || !restored.dbcPaths.SequenceEqual([dbc]) || restored.SignalList.Items.Count != 3 ||
                 !restored.Chronological || !restored.isTraceMerged || restored.Chart.CursorTime != 23.45 ||
                 restored.Chart.SecondaryCursorTime != 36 || restored.navigation?.Minimum != 10 || restored.navigation.Maximum != 45)
                 throw new InvalidOperationException("Resuming a log lost the workspace, DBC, selection or measurement.");
@@ -66,7 +70,9 @@ public partial class MainWindow
         }
         string Shot(string name) => Path.Combine(AppContext.BaseDirectory, $"smoke-{name}.png");
 
-        Check(Transport.IsVisible && !Welcome.IsVisible && Equals(((ListBoxItem)ViewPicker.Items[0]).Content, "合并"),
+        Check(ViewPicker.Items.Cast<ListBoxItem>().Select(i => i.Content.ToString()).SequenceEqual(["Trace", "Graphic", "合并"]),
+            "Unexpected order of workspace views.");
+        Check(Transport.IsVisible && !Welcome.IsVisible && ActiveView == WorkspaceView.Combined && ViewPicker.SelectedIndex == 2,
             "Welcome surface did not yield to the combined view.");
         ShowDemo(firstOpen: true);
         await Task.Delay(220);
@@ -98,7 +104,7 @@ public partial class MainWindow
         Chart.SecondaryCursorTime = 40;
         await Render();
         double baseline = Transport.TranslatePoint(new Point(), this).Y;
-        foreach (int mode in new[] { 2, 1, 0, 1, 2, 0 })
+        foreach (int mode in new[] { 1, 0, 2, 0, 1, 2 })
         {
             ViewPicker.SelectedIndex = mode;
             await Render();
@@ -107,7 +113,9 @@ public partial class MainWindow
                 SignalList.Items.Count == 3, "Rapid view switches changed playback position or selection.");
         }
         await Task.Delay(220);
-        Check(Math.Abs(ViewMarker.X) < .1, "View marker did not settle at the active view.");
+        var activeTab = (ListBoxItem)ViewPicker.SelectedItem;
+        Check(Math.Abs(ViewMarker.X - activeTab.TranslatePoint(new Point(), ViewPicker).X) < 1,
+            "View marker did not settle at the active view.");
         ReduceMotion.IsChecked = true;
         MoveToggle.IsChecked = true; Click(MoveToggle);
         await Render();
@@ -130,7 +138,7 @@ public partial class MainWindow
         Check(!AxisPopup.IsOpen && Chart.GetBounds().XMin == 10 && Chart.GetBounds().XMax == 45, "Axis inspector failed to commit.");
         MoveToggle.IsChecked = false; Click(MoveToggle);
         Fit();
-        ViewPicker.SelectedIndex = 2;
+        ActiveView = WorkspaceView.Graphic;
         LayoutPicker.SelectedIndex = 1;
         await Render();
         var previous = Chart.IndividualCharts.ToArray();
@@ -147,7 +155,7 @@ public partial class MainWindow
         SaveScreenshot(Shot("iris-layers"));
 
         LayoutPicker.SelectedIndex = 0;
-        ViewPicker.SelectedIndex = 0;
+        ActiveView = WorkspaceView.Combined;
         Click(Y2Button);
         OnlySelected.IsChecked = false; Click(OnlySelected);
         ChronoToggle.IsChecked = false; Click(ChronoToggle);

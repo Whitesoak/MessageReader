@@ -35,7 +35,7 @@ public partial class MainWindow
         ViewMarker.BeginAnimation(TranslateTransform.XProperty, null);
         double segmentWidth = (ViewBar.Width - ViewBar.Padding.Left - ViewBar.Padding.Right) / ViewPicker.Items.Count;
         ViewMarker.X = ViewPicker.SelectedIndex * segmentWidth;
-        if (Animate) ViewMarker.BeginAnimation(TranslateTransform.XProperty, Ease(start, ViewMarker.X, 175));
+        if (IsLoaded && Animate) ViewMarker.BeginAnimation(TranslateTransform.XProperty, Ease(start, ViewMarker.X, 175));
     }
 
     private void Motion_Click(object sender, RoutedEventArgs e)
